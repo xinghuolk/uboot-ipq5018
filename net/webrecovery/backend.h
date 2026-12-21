@@ -13,7 +13,7 @@ struct wr_backend {
 	struct wr_image im;
 	struct wr_plan plan;
 	struct wr_job job;
-	unsigned int upload_id, stage, crc;
+	unsigned int upload_id, stage, crc, minimum_pebs;
 };
 
 int wr_backend_work(struct wr_session *s);

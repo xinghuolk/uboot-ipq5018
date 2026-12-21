@@ -39,6 +39,28 @@ static const char *string_prop(const void *fit, int node, const char *name)
 	return v;
 }
 
+/* Reject duplicate names and ambiguous unit-address matches. */
+static int unique_child(const void *fit, int parent, const char *name)
+{
+	int node, found = -1;
+	size_t len = strlen(name);
+
+	fdt_for_each_subnode(fit, node, parent) {
+		const char *n = fdt_get_name(fit, node, NULL);
+
+		if (strncmp(n, name, len))
+			continue;
+		if (n[len] == '@' && !strchr(name, '@'))
+			return -1;
+		if (n[len])
+			continue;
+		if (found >= 0)
+			return -1;
+		found = node;
+	}
+	return node == -FDT_ERR_NOTFOUND ? found : -1;
+}
+
 static int check_inner(struct wr_view fit, const char *config)
 {
 	const void *p = fit.data;
@@ -49,19 +71,19 @@ static int check_inner(struct wr_view fit, const char *config)
 
 	if (wr_check_fdt(fit))
 		return -1;
-	cfg = fdt_path_offset(p, "/configurations");
-	images = fdt_path_offset(p, "/images");
+	cfg = unique_child(p, 0, "configurations");
+	images = unique_child(p, 0, "images");
 	if (cfg < 0 || images < 0)
 		return -1;
-	cfg = fdt_subnode_offset(p, cfg, config);
-	if (cfg < 0 || strcmp(fdt_get_name(p, cfg, NULL), config))
+	cfg = unique_child(p, cfg, config);
+	if (cfg < 0)
 		return -1;
 	for (i = 0; i < 2; ++i) {
 		ref = string_prop(p, cfg, roles[i]);
 		if (!ref)
 			return -1;
-		node = fdt_subnode_offset(p, images, ref);
-		if (node < 0 || strcmp(fdt_get_name(p, node, NULL), ref))
+		node = unique_child(p, images, ref);
+		if (node < 0)
 			return -1;
 		type = string_prop(p, node, "type");
 		arch = string_prop(p, node, "arch");
@@ -77,7 +99,9 @@ static int check_table(const unsigned char *table, const unsigned int *counts)
 	static const char * const names[] = {
 		"kernel", "wifi_fw", "bt_fw", "ubi_rootfs", "rootfs_data"
 	};
-	unsigned int i, n, reserved = 2;
+	/* Two layout blocks and one each for wear leveling and EBA. */
+	unsigned int i, n, reserved = 4;
+	static const unsigned char empty[RECORD - 4];
 	const unsigned char *r;
 
 	for (i = 0; i < RECORDS; ++i) {
@@ -86,27 +110,31 @@ static int check_table(const unsigned char *table, const unsigned int *counts)
 		if (!valid_crc(r, RECORD - 4, r + RECORD - 4))
 			return -1;
 		if (i >= 5) {
-			if (n)
+			if (memcmp(r, empty, sizeof(empty)))
 				return -1;
 			continue;
 		}
 		if (!n || n > MAX_BLOCKS - reserved || n < counts[i] ||
+		    be(r + 4) != 1 || be(r + 8) || r[13] || r[144] != (i == 4) ||
+		    (i == 3 && n != counts[i]) || (i == 4 && counts[i]) ||
 		    (i < 4 && !counts[i]) || r[12] != (i < 3 ? 2 : 1) ||
 		    r[14] || r[15] != strlen(names[i]) ||
 		    memcmp(r + 16, names[i], r[15] + 1))
 			return -1;
 		reserved += n;
 	}
-	return 0;
+	return reserved;
 }
 
-int wr_check_ubi(struct wr_view ubi, const char *config,
-		 unsigned char *scratch, size_t capacity)
+int wr_check_ubi_space(struct wr_view ubi, const char *config,
+		       unsigned char *scratch, size_t capacity,
+		       unsigned int *minimum)
 {
 	const unsigned char *p, *v, *table[2] = { NULL, NULL };
 	unsigned char seen[5][MAX_BLOCKS / 8] = {{0}};
 	unsigned int counts[5] = {0}, used[3] = {0};
 	unsigned int off, id, lnum, size, blocks, max[5] = {0}, i;
+	int required;
 	struct wr_view kernel = { scratch, 0 };
 
 	if (!ubi.data || !config || !scratch || !ubi.len ||
@@ -115,6 +143,7 @@ int wr_check_ubi(struct wr_view ubi, const char *config,
 	if (capacity > WR_KERNEL_CAP)
 		capacity = WR_KERNEL_CAP;
 	for (off = 0; off < ubi.len; off += PEB) {
+		WR_SERVICE();
 		p = ubi.data + off;
 		v = p + VID;
 		if (be(p) != 0x55424923 || p[4] != 1 || be(p + 16) != VID ||
@@ -124,6 +153,9 @@ int wr_check_ubi(struct wr_view ubi, const char *config,
 			return -1;
 		id = be(v + 8);
 		lnum = be(v + 12);
+		if (v[6] || v[7] != (id == LAYOUT ? 5 : 0) || be(v + 28) ||
+		    (v[5] == 1 && (be(v + 20) || be(v + 24) || be(v + 32))))
+			return -1;
 		if (id == LAYOUT) {
 			if (lnum > 1 || table[lnum] || v[5] != 1)
 				return -1;
@@ -158,8 +190,18 @@ int wr_check_ubi(struct wr_view ubi, const char *config,
 		if (counts[i] != max[i] || (i < 3 && counts[i] != used[i]))
 			return -1;
 	if (!table[0] || !table[1] ||
-	    memcmp(table[0], table[1], RECORDS * RECORD) ||
-	    check_table(table[0], counts))
+	    memcmp(table[0], table[1], RECORDS * RECORD))
 		return -1;
-	return check_inner(kernel, config);
+	required = check_table(table[0], counts);
+	if (required < 0 || check_inner(kernel, config))
+		return -1;
+	if (minimum)
+		*minimum = required;
+	return 0;
+}
+
+int wr_check_ubi(struct wr_view ubi, const char *config,
+		 unsigned char *scratch, size_t capacity)
+{
+	return wr_check_ubi_space(ubi, config, scratch, capacity, NULL);
 }

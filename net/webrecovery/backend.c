@@ -64,7 +64,7 @@ int wr_backend_work(struct wr_session *s)
 	struct wr_view file = { s->buffer, s->received };
 	struct wr_job *j = &b->job;
 	struct wr_board board;
-	unsigned int crc;
+	unsigned int crc, bit, good = 0;
 	int rc;
 
 	if (s->phase == WR_FLASH) {
@@ -101,7 +101,7 @@ int wr_backend_work(struct wr_session *s)
 		strcpy(s->operation, "校验 FIT");
 		if (wr_parse_fit(file, &b->im))
 			return fail(s, "镜像结构或 CRC32 校验失败");
-		crc = crc32_wd(0, file.data, file.len, 65536);
+		crc = wr_crc32(file.data, file.len);
 		if (s->phase == WR_RECHECK && crc != b->crc)
 			return fail(s, "固件与预览不一致");
 		b->crc = crc;
@@ -109,8 +109,8 @@ int wr_backend_work(struct wr_session *s)
 		break;
 	case 2:
 		strcpy(s->operation, "校验系统卷和板型");
-		if (wr_check_ubi(b->im.ubi, b->board.config_name,
-				 b->scratch, WR_KERNEL_CAP))
+		if (wr_check_ubi_space(b->im.ubi, b->board.config_name,
+				 b->scratch, WR_KERNEL_CAP, &b->minimum_pebs))
 			return fail(s, "系统卷或内核配置不匹配");
 		break;
 	case 3:
@@ -118,6 +118,11 @@ int wr_backend_work(struct wr_session *s)
 		if (wr_make_plan(&b->im, &b->board, &b->plan))
 			return fail(s, "板型、启动配置或分区布局不兼容");
 		if (wr_preflight(&b->plan, b->io))
+			return fail(s, "坏块检查失败或剩余容量不足");
+		for (bit = 0; bit < sizeof(b->plan.items[0].good) * 8; bit++)
+			if (b->plan.items[0].good[bit / 8] & (1U << (bit % 8)))
+				good++;
+		if (good < b->minimum_pebs)
 			return fail(s, "坏块检查失败或剩余容量不足");
 		if (s->phase == WR_RECHECK) {
 			if (!same_plan(&j->plan, &b->plan))

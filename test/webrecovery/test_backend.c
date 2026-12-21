@@ -28,8 +28,20 @@ static void exercise(const char *sample, int changed)
 
 	wr_fake_reset();
 	board = fixture_board(0x900000);
+	/* 230 reserved by volumes plus two layout, one WL and one EBA. */
+	if (changed >= 4) {
+		unsigned int i;
+		for (i = changed == 4 ? 233 : 234; i < 464; i++)
+			wr_fake_probe[0x900000 / BLOCK + i] = 5;
+	}
 	while (s.phase == WR_VALIDATE && ++ticks < 100)
 		wr_poll(&s, ticks);
+	if (changed >= 4) {
+		assert(s.phase == (changed == 4 ? WR_ERROR : WR_PREVIEW));
+		assert(!erase_calls && !write_calls);
+		free(s.buffer);
+		return;
+	}
 	assert(s.phase == WR_PREVIEW && !erase_calls && !write_calls);
 	if (s.kind == WR_SINGLE)
 		assert(!wr_arm(&s, s.preview_id));
@@ -41,15 +53,18 @@ static void exercise(const char *sample, int changed)
 	}
 	while ((s.phase == WR_RECHECK || s.phase == WR_FLASH) && ++ticks < 100000)
 		wr_poll(&s, ticks);
-	if (changed)
-		assert(s.phase == WR_FAILED && !write_calls && !erase_calls);
-	else
+	if (changed) {
+		assert(s.phase == WR_ERROR && !write_calls && !erase_calls);
+		assert(!wr_begin(&s, file.len));
+	} else
 		assert(s.phase == WR_SUCCESS && write_calls && erase_calls);
 	free(s.buffer);
 }
 int main(void)
 {
 	int i;
+	exercise("APPS", 4);
+	exercise("APPS", 5);
 	for (i = 0; i < 4; i++)
 		exercise("APPS", i);
 	exercise("SINGLE", 0);

@@ -1,9 +1,21 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wr_ubi.h>
+#include <u-boot/crc.h>
+
+static void fix_crc(unsigned char *p, unsigned int len, unsigned char *out)
+{
+	unsigned int crc = crc32_no_comp(~0U, p, len);
+
+	out[0] = crc >> 24;
+	out[1] = crc >> 16;
+	out[2] = crc >> 8;
+	out[3] = crc;
+}
 #include "fixture.h"
 
 static void exercise(const char *name)
@@ -25,6 +37,64 @@ static void exercise(const char *name)
 		assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
 		p[mutated[i]] ^= 1;
 	}
+	/* Truncate just the last dynamic rootfs block. */
+	im.ubi.len -= 0x20000;
+	assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
+	im.ubi.len += 0x20000;
+	{
+		unsigned int fields[] = {7, 11, 13, 144}, j, k, minimum;
+		unsigned char *v = p + im.ubi.len - 0x20000 + 2048;
+
+		/* Changing a static reservation must change the attach minimum. */
+		for (j = 0; j < 2; j++) {
+			for (k = 0; k < 2; k++) {
+				unsigned char *r = p + k * 0x20000 + 4096;
+
+				r[3] ^= 1;
+				fix_crc(r, 168, r + 168);
+			}
+			assert(!wr_check_ubi_space(im.ubi, config, scratch,
+						   WR_KERNEL_CAP, &minimum));
+			assert(minimum == 235 - j);
+		}
+		for (i = 0; i < 4; i++) {
+			for (j = 0; j < 2; j++) {
+				for (k = 0; k < 2; k++) {
+					unsigned char *r = p + k * 0x20000 + 4096;
+
+					r[fields[i]] ^= 1;
+					fix_crc(r, 168, r + 168);
+				}
+				if (!j)
+					assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
+			}
+		}
+		for (i = 23; i <= 35; i += 4) {
+			v[i] ^= 1;
+			fix_crc(v, 60, v + 60);
+			assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
+			v[i] ^= 1;
+			fix_crc(v, 60, v + 60);
+		}
+	}
+	/* Duplicate the selected configuration with valid static data CRC. */
+	for (i = 0; i + 17 < im.ubi.len; i++)
+		if (!memcmp(p + i, "config@mp03.5-c2", 17))
+			break;
+	assert(i + 17 < im.ubi.len);
+	{
+		unsigned char *v = p + i / 0x20000 * 0x20000 + 2048;
+		unsigned int len = v[21] * 65536U + v[22] * 256U + v[23];
+
+		p[i + 15] = '1';
+		fix_crc(v + 2048, len, v + 32);
+		fix_crc(v, 60, v + 60);
+		assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
+		p[i + 15] = '2';
+		fix_crc(v + 2048, len, v + 32);
+		fix_crc(v, 60, v + 60);
+	}
+	assert(!wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP));
 	/* Two valid headers describing the same logical block. */
 	second = p + 3 * 0x20000;
 	memcpy(second, p + 2 * 0x20000, 0x20000);
