@@ -20,3 +20,8 @@ build/preview: build/index.inc FORCE
 FORCE:
 preview: build/preview
 	./build/preview
+
+.PHONY: check-browser
+check-browser: build/preview
+	node test_cancel.js
+	node test_browser.cjs

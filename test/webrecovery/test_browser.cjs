@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0+
+const { chromium } = require('playwright');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+async function exercise(browser, kind, width) {
+  const url = 'http://127.0.0.1:18081/';
+  const server = spawn(path.join(__dirname, 'build/preview'), [], {
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  try {
+    const [message] = await once(server.stderr, 'data');
+    assert(String(message).includes(url), String(message));
+    const page = await browser.newPage({ viewport: { width, height: 850 } });
+    page.setDefaultTimeout(15000);
+    await page.goto(url, { waitUntil: 'networkidle' });
+    const file = page.locator('#file');
+    await file.setInputFiles({
+      name: 'invalid.img', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid')
+    });
+    await page.locator('#fault').waitFor({ state: 'visible' });
+    await file.setInputFiles(process.env[kind.toUpperCase()]);
+    await page.locator('#plan').waitFor({ state: 'visible' });
+    if (kind === 'single') {
+      assert(await page.locator('#apps').isHidden());
+      assert(await page.locator('#overwrite').isHidden());
+      await page.click('#arm');
+      await page.locator('#overwrite').waitFor({ state: 'visible' });
+    }
+    await page.screenshot({ path: path.join(__dirname, 'build', kind + '.png'), fullPage: true });
+    const info = await page.evaluate(async () => (await fetch('/status')).json());
+    assert.equal(info.kind.toLowerCase(), kind);
+    assert.equal(info.phase, 'preview');
+    assert(info.targets.includes('rootfs'));
+    assert.equal(info.targets.includes('APPSBL'), kind === 'single');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.click(kind === 'single' ? '#overwrite' : '#apps');
+    await page.waitForFunction(() => document.getElementById('state').textContent.includes('恢复成功'));
+    console.log(kind, info.slots, 'browser recovery OK');
+    await page.close();
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, 'exit');
+      server.kill();
+      await stopped;
+    }
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    await exercise(browser, 'apps', 1100);
+    await exercise(browser, 'single', 390);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,0 +1,48 @@
+# IPQ5018 U-Boot Web Recovery
+
+适用于当前 QSDK 32 位 IPQ5018 的标准版 U-Boot 2016.01，NAND0 页大小为 2 KiB，擦除块为 128 KiB。开发基线标签为 `qca-2016.01-base`。源码、测试和 uIP 许可在本仓库维护，使用 QSDK 的 `LOCAL_SRC` 直接编译。
+
+## 默认行为
+
+标准配置启用 `CONFIG_IPQ5018_WEB_RECOVERY=y`。入口为串口命令 `webrecovery`。默认构建只提供 DDR 上传、校验和分区预览，未连接 NAND 擦写回调。Reset 按键与实际写入分别由两个选项控制。Tiny 不启用本功能。没有恢复请求时保留原启动与网络路径。
+
+只在可信直连网络使用。维护电脑设置为 192.168.1.2/24，浏览器打开 http://192.168.1.1/ 。根据串口输出确认网口、板号和只读状态。无需修改环境变量。上传前确保供电可靠，退出可在串口按 Ctrl+C，提交后不要重启或断电。CRC32 仅检查损坏，无法验证发布者。认证状态未知或需要安全启动认证的硬件会拒绝恢复。
+
+## 编译
+
+从 QSDK 根目录执行。请在隔离的构建环境中保留原产物。普通全量构建默认使用 QSDK 内置源码，应先完成其他包，然后执行下列 U-Boot 包级命令，最后将本轮 ELF 交给现有打包程序。不要全局导出 LOCAL_SRC。
+
+```bash
+U="$(realpath -e ../../uboot-ipq5018)"
+git -C "$U" rev-parse HEAD
+git -C "$U" status --short
+make package/feeds/bootloader/uboot-qca/clean LOCAL_SRC="$U" V=s
+make package/feeds/bootloader/uboot-qca/compile LOCAL_SRC="$U" V=s
+readelf -lW bin/ipq/openwrt-ipq5018-u-boot.elf
+```
+
+发布必须核对源码目录及其完整提交号。QSDK 复制工作区内容，不能仅凭构建目录名排除未提交文件。不要直接刷入 ELF 或 u-boot.bin。按原 QSDK 的 prepareSingleImage.py 和 pack_hk.py 打包，确认 Single 的 u-boot 子镜像与本次生成的 .mbn.padded 一致，检查装载区、页对齐及 0x140000 字节分区上限。Apps 不含引导程序，不能用于安装或升级 Web Recovery。
+
+## 主机验证
+
+仍从 QSDK 根目录执行，两个原始镜像保持只读。主机用例需要 GCC 和 GNU Make。浏览器回归另需 Node.js、Playwright 和配套的 Chromium。测试不会访问真实 NAND。
+
+```bash
+export APPS="$PWD/../common/build/bin/nand-ipq5018-apps.img"
+export SINGLE="$PWD/../common/build/bin/nand-ipq5018-single.img"
+T="$(realpath -e ../../uboot-ipq5018/test/webrecovery)"
+make -C "$T" check
+make -C "$T" check-browser
+```
+
+手动预览可单独执行 `make -C "$T" preview`，在本机打开 http://127.0.0.1:18081/ 。自动测试和手动预览占用同一个端口，请分开运行。预览使用 MP03.5-C1 主槽的模拟板和内存 NAND。重启进程可清空模拟状态。以新打包文件重新设置 APPS、SINGLE，再运行相同测试。原始网络帧测试与浏览器测试分别覆盖 uIP 处理及页面、HTTP 和模拟写入，均不能取代实板网口测试。
+
+## 板上验证顺序
+
+1. 在可外部恢复的实验板备份所有启动分区、两份 BOOTCONFIG、ART、环境和训练数据，确认备份可读。先用已验证的实验板加载途径运行只读版本。核对串口输出、RAM 布局、SMEM、Flash 几何和活动槽。DDR 接收区为 [0x44000000, 0x48000000)，紧随其后是 6 MiB 内核校验区。核对实际 LAN 端口、PHY、DMA、缓存和看门狗。两种真包都应可预览和取消。
+2. 确认 Reset 的引脚复用、上拉与低有效逻辑后，才在 configs/ipq5018_defconfig 启用 CONFIG_IPQ5018_RECOVERY_BUTTON=y，并在对应的 U-Boot DTS 根节点写入 qcom,recovery-reset-gpio。MP02.1 的候选值为 <19>，MP03.5-C1 为 <38>。GPIO 驱动读取现有输入状态。两者须与实物一致，缺少属性时保留串口入口。MP03.3 的 GPIO38 为 WPS。MP02.1-C3 尚无匹配启动配置。测试上电按住 Reset 通过 60 ms 消抖并持续 3 秒，短按不得阻塞原启动。
+3. 确认有独立救援手段且只读验收通过后，可在实验构建的 configs/ipq5018_defconfig 中开启 CONFIG_IPQ5018_RECOVERY_WRITE=y。此选项同时启用两种恢复的写入路径，并针对 QPIC 擦除操作检查原始状态位。先验 Apps。它只擦写当前执行的系统槽，重建 UBI 会清除该槽用户数据。A 和 B 起点分别为 0x00900000、0x04300000，长度均为 0x03a00000。验证另一槽与全部启动区未变。
+4. Single 需两次确认。它写入目标系统槽、QSEE、DEVCFG、CDT、APPSBL、MIBIB、SBL1、BOOTCONFIG1 和 BOOTCONFIG。写入旧包可能移除 Web Recovery。两份新配置指向 A，当前实机实现只接受已知 A → A。B → A 尚无实测证据，保持拒绝。核对未选槽、启动备份、APPSBLENV、ART 和 TRAINING 完整。系统重启后再验证串口、TFTP 和恢复入口。
+5. 写入后逐项回读，成功后等待 5 秒重启。提交后断网仍继续。擦写失败时保留诊断并停止，不自动重启，不保证断电恢复。记录日志、板号、源码版本、分区比对和实际重启槽。
+
+本仓库没有可替代实板验收的证明。未确认按键、SMEM、DDR、启动选择或 NAND 行为前请保留只读配置。二进制发布请附带 net/webrecovery/uip/ 中的许可声明并满足 U-Boot 的许可证要求。
