@@ -30,10 +30,39 @@ static struct wr_session fixture_preview(enum wr_kind kind)
 	return s;
 }
 
+static void test_reentry(void)
+{
+	struct wr_session s = { 0 };
+	unsigned int preview = 0, arm = 0, i;
+
+	for (i = 0; i < 2; i++) {
+		wr_enter(&s, 123);
+		s.buffer = data;
+		s.work = step;
+		s.peer = 4;
+		assert(!wr_begin(&s, 4) && s.upload_id > 123);
+		s.received = 4;
+		s.phase = WR_VALIDATE;
+		s.kind = WR_SINGLE;
+		wr_poll(&s, 124);
+		if (i)
+			assert(wr_arm(&s, preview) < 0);
+		assert(!wr_arm(&s, s.preview_id));
+		if (i) {
+			assert(wr_commit(&s, preview, arm) < 0);
+			assert(wr_commit(&s, s.preview_id, arm) < 0);
+		}
+		preview = s.preview_id;
+		arm = s.arm_id;
+	}
+}
+
 int main(void)
 {
 	struct wr_session s = fixture_preview(WR_SINGLE);
 	unsigned int id = s.preview_id;
+
+	test_reentry();
 
 	assert(wr_commit(&s, id, 0) < 0);
 	s.peer++;

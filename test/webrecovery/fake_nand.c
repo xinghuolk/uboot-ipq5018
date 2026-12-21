@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
+#include <errno.h>
+#define PROG_ERASE_OP_RESULT (1U << 7)
+#include "../../drivers/mtd/nand/qpic_erase_status.h"
 #include <assert.h>
 #include <string.h>
 #include <stdint.h>
@@ -37,7 +40,7 @@ static int erase(unsigned long long off)
 	record('e', off, BLOCK);
 	erase_calls++;
 	if (fault == ERASE_FAIL && fault_off == off)
-		return -1;
+		return qpic_erase_result(0x80);
 	memset(flash_data + off, 0xff, BLOCK);
 	return 0;
 }

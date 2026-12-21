@@ -157,7 +157,14 @@ $("file").onchange = e => {
   };
   xhr.send(file);
 };
-$("cancel").onclick = () => xhr ? xhr.abort() : action("cancel");
+$("cancel").onclick = () => {
+  if (xhr) {
+    xhr.onloadend = null;
+    xhr.abort();
+    xhr = null;
+  }
+  action("cancel");
+};
 $("arm").onclick = () => action("arm");
 $("apps").onclick = $("overwrite").onclick = () => action("commit");
 poll();

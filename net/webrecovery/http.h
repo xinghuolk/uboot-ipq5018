@@ -43,6 +43,7 @@ void wr_expire(struct wr_session *s, unsigned long now);
 int wr_arm(struct wr_session *s, unsigned int preview);
 int wr_commit(struct wr_session *s, unsigned int preview, unsigned int arm);
 int wr_cancel(struct wr_session *s);
+void wr_enter(struct wr_session *s, unsigned long ticks);
 int wr_begin(struct wr_session *s, unsigned int size);
 void wr_abort(struct wr_session *s, const char *reason);
 

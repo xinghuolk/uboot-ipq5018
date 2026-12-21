@@ -62,7 +62,12 @@ static void tcp(int flags, unsigned int seq, unsigned int ack, const char *data)
 	};
 	int n = strlen(data);
 
-	memcpy(f + 54, data, n);
+	if (n) {
+		f[46] = 0x60;
+		memset(f + 54, 1, 4); /* TCP NOP options */
+		memcpy(f + 58, data, n);
+		n += 4;
+	}
 	put(f + 16, 40 + n, 2);
 	put(f + 24, ~sum(f + 14, 20, 0), 2);
 	put(f + 38, seq, 4);

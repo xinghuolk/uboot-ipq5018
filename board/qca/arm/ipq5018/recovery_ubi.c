@@ -147,6 +147,7 @@ int wr_check_ubi_space(struct wr_view ubi, const char *config,
 		p = ubi.data + off;
 		v = p + VID;
 		if (be(p) != 0x55424923 || p[4] != 1 || be(p + 16) != VID ||
+		    be(p + 8) || be(p + 12) > 0x7fffffffU ||
 		    be(p + 20) != DATA || be(p + 24) != be(ubi.data + 24) ||
 		    !valid_crc(p, 60, p + 60) || be(v) != 0x55424921 ||
 		    v[4] != 1 || !valid_crc(v, 60, v + 60))

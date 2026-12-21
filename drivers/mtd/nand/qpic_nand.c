@@ -35,6 +35,9 @@
 #include <linux/mtd/nand.h>
 #include <asm/arch-qca-common/bam.h>
 #include <asm/arch-qca-common/qpic_nand.h>
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
+#include "qpic_erase_status.h"
+#endif
 #include <asm/arch-qca-common/gpio.h>
 #include <fdtdec.h>
 #include <dm.h>
@@ -3940,6 +3943,9 @@ nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 	struct cmd_element *cmd_list_ptr_start = ce_array;
 	struct cmd_element *cmd_list_read_ptr_start = ce_read_array;
 	uint32_t status;
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
+	uint32_t raw_status;
+#endif
 	int num_desc = 0;
 	struct qpic_nand_dev *dev = MTD_QPIC_NAND_DEV(mtd);
 	uint32_t blk_addr = page / (dev->num_pages_per_blk);
@@ -4025,7 +4031,14 @@ nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 			   (unsigned long)&status + sizeof(status));
 #endif
 
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
+	raw_status = status;
+#endif
 	status = qpic_nand_check_status(mtd, status);
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
+	if (!status)
+		status = qpic_erase_result(raw_status);
+#endif
 
 	/* Dummy read to unlock pipe. */
 	qpic_nand_read_reg(NAND_FLASH_STATUS, BAM_DESC_UNLOCK_FLAG);

@@ -6,6 +6,18 @@
 #endif
 #include "http.h"
 
+/* Static session starts zeroed. Keep IDs advancing within this boot,
+ * including repeated entries at the same tick, until counter wrap.
+ */
+void wr_enter(struct wr_session *s, unsigned long ticks)
+{
+	unsigned int serial = s->serial;
+	unsigned int seed = ticks;
+
+	memset(s, 0, sizeof(*s));
+	s->serial = seed > serial ? seed : serial;
+}
+
 static unsigned int next_id(struct wr_session *s)
 {
 	if (!++s->serial)

@@ -1403,6 +1403,7 @@ uip_process(u8_t flag)
   /* Calculated the length of the data, if the application has sent
      any data to us. */
   c = (BUF->tcpoffset >> 4) << 2;
+  uip_appdata = &uip_buf[UIP_LLH_LEN + UIP_IPH_LEN + c];
   /* uip_len will contain the length of the actual TCP data. This is
      calculated by subtracing the length of the TCP header (in
      c) and the length of the IP header (20 bytes). */

@@ -47,7 +47,7 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 		return -1;
 	}
 
-	memset(s, 0, sizeof(*s));
+	wr_enter(s, get_timer(0));
 	memset(&backend, 0, sizeof(backend));
 	backend.snapshot = wr_snapshot;
 	backend.io = &wr_qpic_io;

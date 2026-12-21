@@ -21,6 +21,7 @@ Local changes
   * Disable active open. Enable upstream ARP learning from local IPv4
     frames for clients with cached ARP entries. Reset MSS on passive
     open to the IPv4 default of 536 when the peer omits the option.
+  * Skip TCP options on receive while retaining the fixed send offset.
   * ../uip-conf.h selects the TCP application, buffer and table sizes.
     ../port.c is the only ingress. It bounds IPv4/TCP and option lengths
     before calling uIP and excludes fragments, IP options, urgent data
@@ -33,7 +34,7 @@ changes do not constitute a security audit.
 
 Local SHA-256 sums
 
-1b9d6603ee32fc8ff7a22434c11c4046dceb8f7b91eded17973f1721d634fc91  uip.c
+e28d0b20248872a9ccf34fc076a0522ff853edbc1ef8ef9f141a88e57baec201  uip.c
 fd519a8abb0cd4c4452197781e92130f3d7416dc2bc1046ec632431e3e4bc083  uip.h
 1ca318d9d39a75c2b59309b481219dc76c37746b08fa6373ae82b5b5e5bc0e14  uip_arch.h
 5768843d75b60f54ad3e5c88c682181e2f135129eab7d6fae8dc8ac0c552f471  uip_arp.c

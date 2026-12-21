@@ -37,6 +37,15 @@ static void exercise(const char *name)
 		assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
 		p[mutated[i]] ^= 1;
 	}
+	/* Valid CRC with excessive EC in a noninitial PEB. */
+	second = p + 0x20000;
+	for (i = 8; i <= 12; i += 4) {
+		second[i] ^= 0x80;
+		fix_crc(second, 60, second + 60);
+		assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
+		second[i] ^= 0x80;
+		fix_crc(second, 60, second + 60);
+	}
 	/* Truncate just the last dynamic rootfs block. */
 	im.ubi.len -= 0x20000;
 	assert(wr_check_ubi(im.ubi, config, scratch, WR_KERNEL_CAP) < 0);
