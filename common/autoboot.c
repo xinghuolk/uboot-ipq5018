@@ -7,6 +7,9 @@
 
 #include <common.h>
 #include <autoboot.h>
+#ifdef CONFIG_IPQ5018_RECOVERY_BUTTON
+#include <wr_board.h>
+#endif
 #include <bootretry.h>
 #include <cli.h>
 #include <console.h>
@@ -401,6 +404,11 @@ void autoboot_command(const char *s)
 		printf("Crashdump disabled, resetting the board..\n");
 		reset_board();
 	}
+
+#ifdef CONFIG_IPQ5018_RECOVERY_BUTTON
+	if (wr_button_entry())
+		return;
+#endif
 
 	if (stored_bootdelay != -1 && s && !abortboot(stored_bootdelay)) {
 #if defined(CONFIG_AUTOBOOT_KEYED) && !defined(CONFIG_AUTOBOOT_KEYED_CTRLC)
