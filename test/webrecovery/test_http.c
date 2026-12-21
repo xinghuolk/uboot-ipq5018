@@ -4,8 +4,8 @@
 #include <string.h>
 #include "http.h"
 
-#define HOST "Host: 127.0.0.1:8080\r\n"
-#define SAME HOST "Origin: http://127.0.0.1:8080\r\n"
+#define HOST "Host: 127.0.0.1:18081\r\n"
+#define SAME HOST "Origin: http://127.0.0.1:18081\r\n"
 #define UP "POST /upload HTTP/1.1\r\n" SAME "Content-Type: application/octet-stream\r\n"
 #define REQ UP "Content-Length: 4\r\n\r\ndata"
 #define STATUS "GET /status HTTP/1.1\r\n" HOST "\r\n"

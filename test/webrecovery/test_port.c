@@ -80,11 +80,11 @@ static int work(struct wr_session *s)
 int main(void)
 {
 	struct wr_session s = {0};
-	const char request[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n";
+	const char request[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1:18081\r\n\r\n";
 	unsigned int ack, seq = 100;
 	unsigned char upload[4];
-	const char post[] = "POST /upload HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n"
-		"Origin: http://127.0.0.1:8080\r\n"
+	const char post[] = "POST /upload HTTP/1.1\r\nHost: 127.0.0.1:18081\r\n"
+		"Origin: http://127.0.0.1:18081\r\n"
 		"Content-Type: application/octet-stream\r\n"
 		"Content-Length: 4\r\n\r\nda";
 	int i, n;

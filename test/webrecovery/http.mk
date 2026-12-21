@@ -14,6 +14,9 @@ check-http: build/index.inc
 	$(HTTP_CC) -o build/test_http test_http.c $(HTTP_SRCS) $(LDLIBS)
 	./build/test_http
 
-preview: build/index.inc
+build/preview: build/index.inc FORCE
 	$(HTTP_CC) -o build/preview preview.c $(HTTP_SRCS) $(PREVIEW_SRCS) $(LDLIBS)
+.PHONY: FORCE
+FORCE:
+preview: build/preview
 	./build/preview

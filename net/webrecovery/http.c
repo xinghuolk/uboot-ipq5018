@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
-#define WR_HOST "127.0.0.1:8080"
+#define WR_HOST "127.0.0.1:18081"
 #else
 #include <common.h>
 #define WR_HOST "192.168.1.1"

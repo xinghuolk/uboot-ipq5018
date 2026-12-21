@@ -45,7 +45,7 @@ static int serve(int fd, struct wr_http *h)
 int main(void)
 {
 	struct sockaddr_in addr = {
-		.sin_family = AF_INET, .sin_port = htons(8080),
+		.sin_family = AF_INET, .sin_port = htons(18081),
 		.sin_addr.s_addr = htonl(INADDR_LOOPBACK)
 	};
 	static struct wr_http connections[COUNT];
@@ -62,10 +62,10 @@ int main(void)
 	fds[0].fd = fd;
 	if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) ||
 	    bind(fd, (struct sockaddr *)&addr, sizeof(addr)) || listen(fd, COUNT)) {
-		perror("127.0.0.1:8080");
+		perror("127.0.0.1:18081");
 		return 1;
 	}
-	fprintf(stderr, "模拟恢复 http://127.0.0.1:8080/\n");
+	fprintf(stderr, "模拟恢复 http://127.0.0.1:18081/\n");
 	for (;;) {
 		int wait = s.phase == WR_VALIDATE || s.phase == WR_RECHECK ||
 			   s.phase == WR_FLASH ? 0 : 100;
