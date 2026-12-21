@@ -9,6 +9,21 @@
 #include <ipq_webrecovery.h>
 #include <u-boot/crc.h>
 
+unsigned int wr_crc32(const unsigned char *data, size_t len)
+{
+	unsigned int sum = 0;
+
+	while (len) {
+		size_t n = len > 65536 ? 65536 : len;
+
+		sum = crc32(sum, data, n);
+		len -= n;
+		data += n;
+		WR_SERVICE();
+	}
+	return sum;
+}
+
 static unsigned int word(const unsigned char *p)
 {
 	return (unsigned int)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
@@ -201,7 +216,7 @@ static int read_role(const void *f, int node, struct wr_image *im)
 		return -1;
 	v->data = fdt_getprop(f, node, "data", &len);
 	if (!v->data || len <= 0 ||
-	    crc32_wd(0, v->data, len, 65536) != word(value))
+	    wr_crc32(v->data, len) != word(value))
 		return -1;
 	v->len = len;
 	im->count++;

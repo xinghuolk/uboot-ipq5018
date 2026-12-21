@@ -200,7 +200,7 @@ static int window_ok(void)
 
 static int enter_recovery(void)
 {
-	printf("Web recovery preview, machid 0x%08x\n", smem_get_board_platform_type());
+	printf("Web recovery, machid 0x%08x\n", smem_get_board_platform_type());
 	if (!window_ok()) {
 		puts("Recovery DDR window unavailable\n");
 		return CMD_RET_FAILURE;
@@ -242,5 +242,5 @@ static int do_webrecovery(cmd_tbl_t *cmdtp, int flag, int argc, char * const arg
 }
 
 U_BOOT_CMD(webrecovery, 1, 0, do_webrecovery,
-	   "start read-only IPQ5018 recovery preview", "");
+	   "start IPQ5018 web recovery", "");
 #endif

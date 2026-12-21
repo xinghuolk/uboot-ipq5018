@@ -4,6 +4,15 @@
 
 #include <stddef.h>
 
+#ifdef USE_HOSTCC
+#define WR_SERVICE() ((void)0)
+#else
+void wr_service(void);
+#define WR_SERVICE() wr_service()
+#endif
+
+unsigned int wr_crc32(const unsigned char *data, size_t len);
+
 struct wr_view {
 	const unsigned char *data;
 	size_t len;

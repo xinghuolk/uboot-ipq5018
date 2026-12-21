@@ -70,6 +70,8 @@ int wr_preflight(struct wr_plan *plan, const struct wr_io *io)
 			int raw = io->probe(it->offset + b * BLOCK_BYTES);
 			enum wr_block state = wr_classify_qpic(raw);
 
+			WR_SERVICE();
+
 			if (state == WR_IO_ERROR || (i && state == WR_BAD))
 				goto fail;
 			if (state == WR_GOOD)

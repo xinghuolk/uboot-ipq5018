@@ -1032,6 +1032,10 @@ static void receive_icmp(struct ip_udp_hdr *ip, int len,
 	}
 }
 
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+#include "webrecovery/port.h"
+#endif
+
 void net_process_received_packet(uchar *in_packet, int len)
 {
 	struct ethernet_hdr *et;
@@ -1053,6 +1057,10 @@ void net_process_received_packet(uchar *in_packet, int len)
 	/* too small packet? */
 	if (len < ETHER_HDR_SIZE)
 		return;
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+	if (wr_rx(in_packet, len))
+		return;
+#endif
 
 #ifdef CONFIG_API
 	if (push_packet) {

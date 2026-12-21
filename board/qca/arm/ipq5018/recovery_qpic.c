@@ -14,6 +14,7 @@ static int probe(unsigned long long off)
 	return mtd_block_isbad(mtd, off);
 }
 
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
 static int erase_block(unsigned long long off)
 {
 	struct mtd_info *mtd = &nand_info[0];
@@ -53,9 +54,13 @@ static int read_pages(unsigned long long off, void *buf, size_t len)
 	return ret || actual != len ? -EIO : 0;
 }
 
+#endif
+
 const struct wr_io wr_qpic_io = {
 	.probe = probe,
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
 	.erase = erase_block,
 	.write = write_pages,
 	.read = read_pages,
+#endif
 };
