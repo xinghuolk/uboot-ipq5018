@@ -108,7 +108,7 @@ void wr_poll(struct wr_session *s, unsigned long now)
 		return;
 	if (rc < 0 || (phase == WR_VALIDATE && s->kind != WR_SINGLE &&
 		       s->kind != WR_APPS)) {
-		s->phase = phase == WR_VALIDATE ? WR_ERROR : WR_FAILED;
+		s->phase = phase == WR_FLASH ? WR_FAILED : WR_ERROR;
 		if (!s->error[0])
 			strcpy(s->error, "操作失败，请检查串口日志");
 		return;

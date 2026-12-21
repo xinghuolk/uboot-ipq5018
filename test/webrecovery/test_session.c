@@ -67,6 +67,14 @@ int main(void)
 	assert(!wr_commit(&s, s.preview_id, 0));
 	s.work = failure;
 	wr_poll(&s, 0);
+	assert(s.phase == WR_ERROR && writes == 1 && !s.preview_id);
+	assert(!wr_begin(&s, 4));
+	s = fixture_preview(WR_APPS);
+	assert(!wr_commit(&s, s.preview_id, 0));
+	wr_poll(&s, 0);
+	assert(s.phase == WR_FLASH);
+	s.work = failure;
+	wr_poll(&s, 1);
 	assert(s.phase == WR_FAILED && writes == 1 && wr_begin(&s, 4) < 0);
 	return 0;
 }
