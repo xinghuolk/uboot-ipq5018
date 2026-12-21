@@ -1,0 +1,41 @@
+uIP 1.0, Adam Dunkels
+https://github.com/adamdunkels/uip.git
+Commit a49def743f6e5c7d0c0f2d724f0b8e0c563a4a37
+The upstream README identifies uip-1-0. Each imported file retains its
+three-clause BSD license. Include the notices, conditions and disclaimers
+with binary distributions.
+
+Original SHA-256 sums, relative to the upstream uip/ directory
+
+0f616f0b27a0957e5173117cb073ea62f4f094c0f2ad7a9938c3ac05596ddff1  uip.c
+5ea5646e87f4c2eff1f30e54cc9b3cf5833d300a58ef64ef1d8f6c693f90eceb  uip.h
+1ca318d9d39a75c2b59309b481219dc76c37746b08fa6373ae82b5b5e5bc0e14  uip_arch.h
+c1dafe755400441f9db51eb8cfc7e45a6effb2ad27d62fc49ebc95a70a068d76  uip_arp.c
+8ad2b72b34ddff49d4e3d54d249200d928df3ef124963a2d100997619aa43020  uip_arp.h
+8660be30f731a0a299a36e1ce9fd9dd727e163affa8e1db25e5e4ad72be082d3  uipopt.h
+
+Local changes
+  * Remove trailing whitespace, use U-Boot string declarations and a
+    private uip_htons symbol, align uip_buf for header access and guard
+    unused UDP declarations/labels.
+  * Disable active open. Enable upstream ARP learning from local IPv4
+    frames for clients with cached ARP entries. Reset MSS on passive
+    open to the IPv4 default of 536 when the peer omits the option.
+  * ../uip-conf.h selects the TCP application, buffer and table sizes.
+    ../port.c is the only ingress. It bounds IPv4/TCP and option lengths
+    before calling uIP and excludes fragments, IP options, urgent data
+    and protocols outside the ARP and TCP/80 subset. No forwarding,
+    IPv6, UDP, DNS, DHCP or sample applications are used.
+
+Use only on a trusted isolated maintenance link. This is a historical
+stack with limited TCP handling and no authentication or TLS. These
+changes do not constitute a security audit.
+
+Local SHA-256 sums
+
+1b9d6603ee32fc8ff7a22434c11c4046dceb8f7b91eded17973f1721d634fc91  uip.c
+fd519a8abb0cd4c4452197781e92130f3d7416dc2bc1046ec632431e3e4bc083  uip.h
+1ca318d9d39a75c2b59309b481219dc76c37746b08fa6373ae82b5b5e5bc0e14  uip_arch.h
+5768843d75b60f54ad3e5c88c682181e2f135129eab7d6fae8dc8ac0c552f471  uip_arp.c
+7bd7fc221315c0994feef52571ea05069912b0076b5f0319b46195b3501b55c8  uip_arp.h
+73e66043241dcf21769d507c12411a3b01552b7a52b95254eadda11365ca84f8  uipopt.h
