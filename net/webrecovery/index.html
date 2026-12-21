@@ -63,6 +63,8 @@ const text = (id, value) => $(id).textContent = value;
 const stages = {idle:"等待上传",upload:"正在上传",validate:"正在校验",preview:"预览",
   recheck:"重新核对",flash:"正在恢复",success:"恢复成功",error:"请重新上传",failed:"恢复失败"};
 let current, xhr, busy = false, revision = 0, message = "";
+let clientId = sessionStorage.getItem("uploadClientId");
+const clientHeaders = () => clientId ? {"X-Client-Id": clientId} : {};
 function progress(done, total, label) {
   show("progress", true);
   if (total) {
@@ -105,7 +107,7 @@ async function poll() {
   if (busy || xhr) return;
   const r = revision;
   try {
-    const response = await fetch("/status",{cache:"no-store"});
+    const response = await fetch("/status",{cache:"no-store",headers:clientHeaders()});
     const s = await response.json();
     if (revision === r) render(s);
   } catch {
@@ -117,7 +119,7 @@ async function action(path) {
   revision++;
   message = "";
   busy = true;
-  const headers = {};
+  const headers = clientHeaders();
   if (current.preview_id) headers["X-Preview-Id"] = current.preview_id;
   if (current.arm_id) headers["X-Arm-Id"] = current.arm_id;
   try {
@@ -143,9 +145,13 @@ $("file").onchange = e => {
   message = "";
   render({phase:"upload",owner:true,device:current.device,expected:file.size,received:0});
   text("name",file.name);
+  clientId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    n => n.toString(16).padStart(2,"0")).join("");
+  sessionStorage.setItem("uploadClientId", clientId);
   xhr = new XMLHttpRequest();
   xhr.open("POST", "/upload");
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.setRequestHeader("X-Client-Id", clientId);
   xhr.responseType = "json";
   xhr.upload.onprogress = e => progress(e.loaded,file.size,"上传至内存");
   xhr.onloadend = () => {

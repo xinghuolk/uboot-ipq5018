@@ -6,9 +6,13 @@
 
 #define HOST "Host: 127.0.0.1:18081\r\n"
 #define SAME HOST "Origin: http://127.0.0.1:18081\r\n"
-#define UP "POST /upload HTTP/1.1\r\n" SAME "Content-Type: application/octet-stream\r\n"
+#define FIRST "X-Client-Id: 11111111111111111111111111111111\r\n"
+#define SECOND "X-Client-Id: 22222222222222222222222222222222\r\n"
+#define CANCEL "POST /cancel HTTP/1.1\r\n" SAME "Content-Length: 0\r\n"
+#define BASE "POST /upload HTTP/1.1\r\n" SAME "Content-Type: application/octet-stream\r\n"
+#define UP BASE FIRST
 #define REQ UP "Content-Length: 4\r\n\r\ndata"
-#define STATUS "GET /status HTTP/1.1\r\n" HOST "\r\n"
+#define STATUS "GET /status HTTP/1.1\r\n" HOST FIRST "\r\n"
 static unsigned char data[8];
 static struct wr_http h, other;
 static struct wr_session s;
@@ -71,11 +75,21 @@ int main(void)
 	assert(request(STATUS, 2) > 0);
 	wr_http_close(&s, &other);
 	assert(s.phase == WR_ERROR);
+	/* First tab disconnected before its cancel reached the server. */
+	assert(request(BASE SECOND "Content-Length: 4\r\n\r\ndata", 1) > 0);
+	assert(request(CANCEL FIRST "\r\n", 1) < 0);
+	assert(request(CANCEL "\r\n", 1) < 0 && s.phase == WR_VALIDATE);
+	wr_poll(&s, 1);
+	assert(request(STATUS, 1) > 0 && strstr(h.json, "\"preview_id\":0"));
+	assert(request(CANCEL FIRST "\r\n", 1) < 0 && s.phase == WR_PREVIEW);
+	assert(request(CANCEL SECOND "\r\n", 2) < 0);
+	assert(request(CANCEL SECOND "\r\n", 1) > 0 && s.phase == WR_IDLE);
+	assert(request(BASE "Content-Length: 4\r\n\r\ndata", 1) < 0);
 	assert(request(REQ, 1) > 0);
 	wr_poll(&s, 1);
 	assert(request(STATUS, 2) > 0 && strstr(h.json, "\"preview_id\":0"));
 	assert(request(STATUS, 1) > 0 && s.preview_id);
-	sprintf(buf, "POST /commit HTTP/1.1\r\n" SAME
+	sprintf(buf, "POST /commit HTTP/1.1\r\n" SAME FIRST
 		"Content-Length: 0\r\nX-Preview-Id: %u\r\n\r\n", s.preview_id);
 	assert(request(buf, 2) < 0);
 	assert(request(buf, 1) > 0);

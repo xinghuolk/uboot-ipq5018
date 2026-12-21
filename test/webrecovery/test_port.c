@@ -90,6 +90,7 @@ int main(void)
 	unsigned char upload[4];
 	const char post[] = "POST /upload HTTP/1.1\r\nHost: 127.0.0.1:18081\r\n"
 		"Origin: http://127.0.0.1:18081\r\n"
+		"X-Client-Id: 11111111111111111111111111111111\r\n"
 		"Content-Type: application/octet-stream\r\n"
 		"Content-Length: 4\r\n\r\nda";
 	int i, n;

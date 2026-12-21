@@ -78,7 +78,7 @@ static char *quoted(char **buf, const char *text)
 	return start;
 }
 
-static int status(struct wr_session *s, struct wr_http *h, int code)
+static int status(struct wr_session *s, struct wr_http *h, int code, int matched)
 {
 	static const char *const names[] = {
 		"idle", "upload", "validate", "preview", "recheck", "flash",
@@ -91,7 +91,7 @@ static int status(struct wr_session *s, struct wr_http *h, int code)
 	char *part = quoted(&p, s->partition);
 	char *op = quoted(&p, s->operation);
 	char *error = quoted(&p, s->error);
-	int mine = s->upload_id && s->owner == h->peer;
+	int mine = matched && s->upload_id && s->owner == h->peer;
 	int n;
 
 	n = snprintf(h->json, sizeof(h->json),
@@ -126,13 +126,13 @@ static int decimal(const char *value, unsigned int *out)
 	return 0;
 }
 
-enum field { HOST, ORIGIN, LENGTH, TYPE, PREVIEW, ARM, FIELDS };
+enum field { HOST, ORIGIN, LENGTH, TYPE, PREVIEW, ARM, CLIENT, FIELDS };
 
 static int headers(char *p, char **values)
 {
 	static const char *const fields[] = {
 		"Host", "Origin", "Content-Length", "Content-Type",
-		"X-Preview-Id", "X-Arm-Id"
+		"X-Preview-Id", "X-Arm-Id", "X-Client-Id"
 	};
 	char *end, *value;
 	int i;
@@ -172,7 +172,7 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 	char *line = h->request;
 	char *end = strstr(line, "\r\n");
 	unsigned int size = 0, preview = 0, arm = 0;
-	int rc;
+	int rc, matched, i;
 
 	if (!end)
 		return bad(h);
@@ -185,9 +185,18 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 
 	if (!size && !strcmp(line, "GET / HTTP/1.1"))
 		return reply(h, 200, NULL);
+	/* Match before status() reuses the request buffer for JSON. */
+	if (v[CLIENT]) {
+		if (strlen(v[CLIENT]) != sizeof(s->client_id) - 1)
+			return bad(h);
+		for (i = 0; v[CLIENT][i]; i++)
+			if (!strchr("0123456789abcdef", v[CLIENT][i]))
+				return bad(h);
+	}
+	matched = v[CLIENT] && !strcmp(v[CLIENT], s->client_id);
 	if (!size && !strcmp(line, "GET /status HTTP/1.1"))
-		return status(s, h, 200);
-	if (!v[ORIGIN] || strcmp(v[ORIGIN], "http://" WR_HOST) || !v[LENGTH])
+		return status(s, h, 200, matched);
+	if (!v[CLIENT] || !v[ORIGIN] || strcmp(v[ORIGIN], "http://" WR_HOST) || !v[LENGTH])
 		return bad(h);
 
 	if (!strcmp(line, "POST /upload HTTP/1.1")) {
@@ -195,9 +204,12 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 		    strcasecmp(v[TYPE], "application/octet-stream"))
 			return bad(h);
 		if (!wr_begin(s, size)) {
+			strcpy(s->client_id, v[CLIENT]);
 			h->upload_id = s->upload_id;
 			return 0;
 		}
+		rc = -1;
+	} else if (!matched) {
 		rc = -1;
 	} else if (size) {
 		return bad(h);
@@ -212,7 +224,7 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 	}
 	if (rc)
 		return reply(h, 409, "{\"error\":\"设备忙、只读或确认已失效\"}");
-	return status(s, h, s->phase == WR_RECHECK ? 202 : 200);
+	return status(s, h, s->phase == WR_RECHECK ? 202 : 200, matched);
 }
 
 int wr_http_feed(struct wr_session *s, const unsigned char *bytes, size_t len)
@@ -254,7 +266,7 @@ int wr_http_feed(struct wr_session *s, const unsigned char *bytes, size_t len)
 	if (s->received < s->expected)
 		return 0;
 	s->phase = WR_VALIDATE;
-	return status(s, h, 202);
+	return status(s, h, 202, 1);
 }
 
 int wr_http_receive(struct wr_session *s, struct wr_http *h,

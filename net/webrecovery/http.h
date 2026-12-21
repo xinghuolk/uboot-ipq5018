@@ -32,6 +32,7 @@ struct wr_session {
 	enum wr_kind kind;
 	enum wr_phase phase;
 	unsigned int owner, peer, upload_id, preview_id, arm_id, serial;
+	char client_id[33];
 	unsigned int expected, received;
 	unsigned long stamp, now;
 	int busy, readonly;
