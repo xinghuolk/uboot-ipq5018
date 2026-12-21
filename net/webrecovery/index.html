@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>IPQ5018 固件恢复</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:780px;padding:5vh 20px;color:#172f38;background:#f1f5f6;font:16px/1.65 system-ui,sans-serif;overflow-wrap:anywhere}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font:700 14px monospace;letter-spacing:.08em;color:#006957}
+h1{margin:28px 0 4px;font-size:32px}
+h2{font-size:19px;margin:0}
+p,footer{font-size:14px;color:#49626c;margin:6px 0}
+section{padding:24px;margin:20px 0;background:white;border:1px solid #d7e2e3;border-radius:14px;box-shadow:0 4px 12px #23445305}
+button{font:600 15px system-ui;color:white;background:#006957;border:0;border-radius:8px;padding:13px 18px;cursor:pointer}
+button:hover{filter:brightness(.9)}
+button:disabled{opacity:.5;cursor:wait}
+#cancel{color:#29444c;background:#e9f0f1}
+#overwrite{background:#aa321a}
+#select{background:#f6fcfa;color:#006957;border:1px dashed #629f97;width:100%;margin-top:16px;padding:26px 8px}
+#state{background:#d6f0e7;border-radius:20px;padding:6px 14px}
+progress{width:100%;accent-color:#006957}
+#warning,#fault:not(:empty),#readonly{background:#fff2df;color:#7c400f;padding:14px;border-radius:8px;margin:14px 0}
+#fault:not(:empty){background:#ffece8;color:#922b15}
+#targets{white-space:pre-wrap;font:14px/1.8 monospace;padding:12px;background:#f1f5f6;border-radius:6px}
+[hidden]{display:none}
+</style>
+<header><span>IPQ5018 / U-BOOT</span><span id="state" role="status">正在连接</span></header>
+<h1>固件恢复</h1>
+<p id="device"></p>
+<p id="readonly" hidden>当前为只读诊断模式，无法提交刷写。</p>
+<section>
+<div class="row"><h2 id="title">选择固件</h2><b id="size"></b></div>
+<p id="name"></p>
+<div id="picker" hidden>
+<p>支持 Apps 系统恢复和 Single 完整恢复，最大 64 MiB。选择后立即上传到内存，确认后才会写入。</p>
+<input id="file" type="file" hidden>
+<button id="select">＋　选择 .img 文件并校验</button>
+</div>
+<div id="progress" hidden>
+<p id="detail"></p><progress id="bar"></progress>
+</div>
+<div id="plan" hidden>
+<p id="slots"></p>
+<p id="warning"></p>
+<div id="list"><b>将擦除并写入以下分区</b><p id="targets"></p></div>
+</div>
+<div id="fault" role="alert"></div>
+<div class="row">
+<button hidden id="cancel">取消恢复</button>
+<button hidden id="apps">确认恢复当前系统槽</button>
+<button hidden id="arm">我已了解风险，查看覆盖清单</button>
+<button hidden id="overwrite">覆盖启动固件并恢复</button>
+</div>
+</section>
+<footer>请用网线直连设备并保持供电。仅使用可信来源的固件，CRC32 只能检测文件损坏。预览有效期为 5 分钟。</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const show = (id, visible) => $(id).hidden = !visible;
+const text = (id, value) => $(id).textContent = value;
+const stages = {idle:"等待上传",upload:"正在上传",validate:"正在校验",preview:"预览",
+  recheck:"重新核对",flash:"正在恢复",success:"恢复成功",error:"请重新上传",failed:"恢复失败"};
+let current, xhr, busy = false, revision = 0, message = "";
+function progress(done, total, label) {
+  show("progress", true);
+  if (total) {
+    $("bar").max = total;
+    $("bar").value = done;
+  } else $("bar").removeAttribute("value");
+  text("detail", label + (total ? " · " + Math.floor(done*100/total) + "%" : ""));
+}
+function render(s) {
+  current = s;
+  const p = s.phase, single = s.kind === "Single", preview = p === "preview";
+  const confirm = preview && s.preview_id && !s.readonly;
+  text("device", s.device);
+  show("readonly", s.readonly);
+  text("state", stages[p]);
+  text("title", s.kind ? s.kind + (single ? " 完整恢复" : " 系统恢复") :
+    (p === "idle" || p === "error") ? "选择固件" : stages[p]);
+  text("size", s.expected ? (s.expected/1048576).toFixed(2)+" MiB" : "");
+  text("name", s.upload_id ? sessionStorage.getItem("file"+s.upload_id) || "" : "");
+  show("picker", p === "idle" || p === "error");
+  show("progress", false);
+  if (p === "upload") progress(s.received, s.expected, stages[p]);
+  if (["validate","recheck","flash"].includes(p))
+    progress(s.done,s.total,[stages[p],s.operation,s.partition].filter(Boolean).join(" · "));
+  if (p === "success") text("name","回读校验完成。请等待设备重启。");
+  show("plan", preview);
+  text("slots", s.slots);
+  text("warning", single ?
+    "高级恢复将清除目标槽数据，并覆盖 U-Boot 和两份 BOOTCONFIG。断电可能导致设备无法启动，旧版固件可能失去 Web 恢复功能。" :
+    "当前槽的系统和用户配置将全部丢失。保留 U-Boot 和另一槽。");
+  show("list", !single || s.arm_id || s.readonly);
+  text("targets", s.targets);
+  text("fault", s.error || message);
+  show("cancel", s.owner && ["upload","validate","preview"].includes(p));
+  show("apps", confirm && !single);
+  show("arm", confirm && single && !s.arm_id);
+  show("overwrite", confirm && single && s.arm_id);
+}
+async function poll() {
+  if (busy || xhr) return;
+  const r = revision;
+  try {
+    const response = await fetch("/status",{cache:"no-store"});
+    const s = await response.json();
+    if (revision === r) render(s);
+  } catch {
+    if (revision === r) text("state","连接中断，正在重试");
+  }
+}
+async function action(path) {
+  if (busy) return;
+  revision++;
+  message = "";
+  busy = true;
+  const headers = {};
+  if (current.preview_id) headers["X-Preview-Id"] = current.preview_id;
+  if (current.arm_id) headers["X-Arm-Id"] = current.arm_id;
+  try {
+    const response = await fetch("/"+path, {method:"POST", headers});
+    const s = await response.json();
+    if (response.ok) render(s);
+    else message = s.error;
+  } catch { message = "请求中断，请核对设备状态，保持供电。"; }
+  busy = false;
+  poll();
+}
+$("select").onclick = () => $("file").click();
+$("file").onchange = e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file || busy || xhr) return;
+  if (!file.size || file.size > 67108864) {
+    message = "请选择非空且不超过 64 MiB 的文件";
+    text("fault",message);
+    return;
+  }
+  revision++;
+  message = "";
+  render({phase:"upload",owner:true,device:current.device,expected:file.size,received:0});
+  text("name",file.name);
+  xhr = new XMLHttpRequest();
+  xhr.open("POST", "/upload");
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.responseType = "json";
+  xhr.upload.onprogress = e => progress(e.loaded,file.size,"上传至内存");
+  xhr.onloadend = () => {
+    const result = xhr.response;
+    if (xhr.status === 202 && result) sessionStorage.setItem("file"+result.upload_id,file.name);
+    else if (xhr.status) message = result?.error || "上传失败";
+    xhr = null;
+    poll();
+  };
+  xhr.send(file);
+};
+$("cancel").onclick = () => xhr ? xhr.abort() : action("cancel");
+$("arm").onclick = () => action("arm");
+$("apps").onclick = $("overwrite").onclick = () => action("commit");
+poll();
+setInterval(poll,1000);
+</script>
+</html>
