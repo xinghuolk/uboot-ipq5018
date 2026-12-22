@@ -2,8 +2,10 @@
 #ifndef WR_PORT_H
 #define WR_PORT_H
 struct wr_session;
-void wr_port_open(struct wr_session *s, const unsigned char *mac,
-		  void (*send)(const unsigned char *, int));
+/* Returns 1 for a valid environment pair, 0 for the recovery fallback. */
+int wr_port_open(struct wr_session *s, const unsigned char *mac,
+		 const char *ipaddr, const char *netmask,
+		 void (*send)(const unsigned char *, int));
 void wr_port_close(void);
 int wr_rx(const unsigned char *frame, int len);
 void wr_port_tick(unsigned long now_ms);

@@ -36,7 +36,7 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 	unsigned char *mac;
 	unsigned long finished = 0;
 	unsigned int last = ~0U;
-	int reboot = 0;
+	int reboot = 0, from_env;
 
 	net_init();
 	if (eth_init() < 0)
@@ -66,9 +66,12 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 		strcpy(s->device, "IPQ5018 · 硬件或启动状态未确认");
 		s->readonly = 1;
 	}
-	printf("Web recovery on %s at http://192.168.1.1/ (%s)\n",
-	       eth_get_dev()->name, s->readonly ? "preview only" : "writes enabled");
-	wr_port_open(s, mac, transmit);
+	from_env = wr_port_open(s, mac, getenv("ipaddr"), getenv("netmask"),
+				transmit);
+	printf("Web recovery on %s at http://%s/ netmask %s (%s, %s)\n",
+	       eth_get_dev()->name, s->host, s->netmask,
+	       from_env ? "environment" : "fallback",
+	       s->readonly ? "preview only" : "writes enabled");
 	for (;;) {
 		unsigned int current;
 

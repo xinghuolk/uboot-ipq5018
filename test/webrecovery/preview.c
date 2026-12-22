@@ -14,6 +14,7 @@
 extern int wr_preview_work(struct wr_session *s);
 static unsigned char window[WR_LIMIT] __attribute__((aligned(64)));
 static struct wr_session s = {
+	.host = "127.0.0.1:18081",
 	.buffer = window, .work = wr_preview_work,
 	.device = "IPQ5018 · 本机模拟器（不会写入设备）"
 };

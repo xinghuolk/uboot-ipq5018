@@ -3,10 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
-#define WR_HOST "127.0.0.1:18081"
 #else
 #include <common.h>
-#define WR_HOST "192.168.1.1"
 #endif
 #include "http.h"
 
@@ -177,7 +175,8 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 	if (!end)
 		return bad(h);
 	*end = 0;
-	if (headers(end + 2, v) || !v[HOST] || strcmp(v[HOST], WR_HOST) ||
+	if (headers(end + 2, v) || !v[HOST] || !s->host[0] ||
+	    strcmp(v[HOST], s->host) ||
 	    (v[LENGTH] && decimal(v[LENGTH], &size)) || body > size ||
 	    (v[PREVIEW] && (decimal(v[PREVIEW], &preview) || !preview)) ||
 	    (v[ARM] && (decimal(v[ARM], &arm) || !arm)))
@@ -196,7 +195,8 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 	matched = v[CLIENT] && !strcmp(v[CLIENT], s->client_id);
 	if (!size && !strcmp(line, "GET /status HTTP/1.1"))
 		return status(s, h, 200, matched);
-	if (!v[CLIENT] || !v[ORIGIN] || strcmp(v[ORIGIN], "http://" WR_HOST) || !v[LENGTH])
+	if (!v[CLIENT] || !v[ORIGIN] || !v[LENGTH] ||
+	    strncmp(v[ORIGIN], "http://", 7) || strcmp(v[ORIGIN] + 7, s->host))
 		return bad(h);
 
 	if (!strcmp(line, "POST /upload HTTP/1.1")) {

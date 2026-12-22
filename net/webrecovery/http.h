@@ -26,6 +26,7 @@ struct wr_session {
 	unsigned char *buffer;
 	void *ctx;
 	int (*work)(struct wr_session *);
+	char host[16], netmask[16];
 	char device[128], targets[512], slots[64], partition[32];
 	char operation[64], error[160];
 	unsigned int done, total;

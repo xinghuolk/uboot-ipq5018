@@ -84,19 +84,77 @@ void wr_port_close(void)
 	transmit = NULL;
 }
 
-void wr_port_open(struct wr_session *s, const unsigned char *mac,
-		  void (*send)(const unsigned char *, int))
+/* Require canonical decimal octets so the browser and uIP agree. */
+static int parse_ipv4(const char *text, unsigned char octets[4])
 {
+	int i;
+
+	if (!text)
+		return 0;
+	for (i = 0; i < 4; i++) {
+		unsigned int value = 0;
+		const char *start = text;
+
+		while (*text >= '0' && *text <= '9') {
+			value = value * 10 + (*text++ - '0');
+			if (value > 255 || text - start > 3)
+				return 0;
+		}
+		if (text == start || (*start == '0' && text - start > 1))
+			return 0;
+		octets[i] = value;
+		if (i < 3 && *text++ != '.')
+			return 0;
+	}
+	return !*text;
+}
+
+static int usable_pair(const unsigned char ip[4], const unsigned char mask[4])
+{
+	unsigned int host = 0, wildcard = 0;
+	int i;
+
+	if (!ip[0] || ip[0] == 127 || ip[0] >= 224)
+		return 0;
+	for (i = 0; i < 4; i++) {
+		unsigned int bits = mask[i] ^ 0xff;
+
+		wildcard = (wildcard << 8) | bits;
+		host = (host << 8) | (ip[i] & bits);
+	}
+	/* A contiguous /1 through /30 with room for a directly attached PC. */
+	return wildcard != ~0U && !(wildcard & (wildcard + 1)) &&
+	       host && host != wildcard;
+}
+
+int wr_port_open(struct wr_session *s, const unsigned char *mac,
+		 const char *ipaddr, const char *netmask,
+		 void (*send)(const unsigned char *, int))
+{
+	unsigned char ip[4], mask[4];
+	int from_env = parse_ipv4(ipaddr, ip) && parse_ipv4(netmask, mask) &&
+		       usable_pair(ip, mask);
+
+	if (!from_env) {
+		ipaddr = "192.168.113.1";
+		netmask = "255.255.255.0";
+		parse_ipv4(ipaddr, ip);
+		parse_ipv4(netmask, mask);
+	}
+
 	wr_port_close();
+	strcpy(s->host, ipaddr);
+	strcpy(s->netmask, netmask);
 	uip_init();
 	uip_arp_init();
 	memcpy(uip_ethaddr.addr, mac, 6);
-	uip_ipaddr(uip_hostaddr, 192, 168, 1, 1);
-	uip_ipaddr(uip_netmask, 255, 255, 255, 0);
+	memcpy(uip_hostaddr, ip, sizeof(ip));
+	memcpy(uip_netmask, mask, sizeof(mask));
 	uip_listen(HTONS(80));
 	now = last_tcp = last_arp = 0;
 	transmit = send;
 	session = s;
+	return from_env;
 }
 
 static unsigned int be16(const unsigned char *p)

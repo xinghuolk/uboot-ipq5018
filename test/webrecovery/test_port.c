@@ -4,12 +4,13 @@
 #include <string.h>
 #include "http.h"
 #include "port.h"
+#include "uip/uip.h"
 
 static unsigned char mac[] = {2,0,0,0,0,1};
 static unsigned char arp[] = {
 	255,255,255,255,255,255, 2,0,0,0,0,2, 8,6,
-	0,1,8,0,6,4,0,1, 2,0,0,0,0,2, 192,168,1,2,
-	0,0,0,0,0,0, 192,168,1,1
+	0,1,8,0,6,4,0,1, 2,0,0,0,0,2, 10,23,5,7,
+	0,0,0,0,0,0, 10,23,4,1
 };
 static unsigned char out[1514];
 static int count, bytes;
@@ -57,7 +58,7 @@ static void tcp(int flags, unsigned int seq, unsigned int ack, const char *data)
 {
 	unsigned char f[1514] = {
 		2,0,0,0,0,1, 2,0,0,0,0,2, 8,0,
-		0x45,0,0,0,0,0,0,0,64,6,0,0,192,168,1,2,192,168,1,1,
+		0x45,0,0,0,0,0,0,0,64,6,0,0,10,23,5,7,10,23,4,1,
 		4,0,0,80,0,0,0,0,0,0,0,0,0x50,0,32,0
 	};
 	int n = strlen(data);
@@ -82,21 +83,57 @@ static int work(struct wr_session *s)
 	return 0;
 }
 
+static void check_addresses(void)
+{
+	static const char *const invalid[][2] = {
+		{ NULL, NULL }, { NULL, "255.255.0.0" }, { "10.23.4.1", NULL },
+		{ "", "255.255.255.0" }, { "10.23.4.1", "" },
+		{ "10.23.4", "255.255.255.0" }, { "10.23.4.1.", "255.255.0.0" },
+		{ "10.23.-1.1", "255.255.0.0" }, { "10.23.4.1x", "255.255.0.0" },
+		{ "10.23.4.256", "255.255.0.0" }, { "10.23.4.01", "255.255.0.0" },
+		{ "10.23..1", "255.255.0.0" }, { "0.0.0.0", "255.255.255.0" },
+		{ "127.0.0.1", "255.0.0.0" }, { "224.0.0.1", "255.0.0.0" },
+		{ "255.255.255.255", "255.255.255.0" },
+		{ "10.23.4.0", "255.255.254.0" }, { "10.23.5.255", "255.255.254.0" },
+		{ "10.23.4.1", "0.0.0.0" }, { "10.23.4.1", "255.0.255.0" },
+		{ "10.23.4.1", "255.255.255.254" }, { "10.23.4.1", "255.255.255.255" },
+		{ "10.23.4.1", "255.255.255" }, { "10.23.4.1", "255.255.256.0" }
+	};
+	struct wr_session s = {0};
+	size_t i;
+
+	assert(wr_port_open(&s, mac, "192.168.10.10", "255.255.255.0", capture));
+	assert(!strcmp(s.host, "192.168.10.10"));
+	assert(wr_port_open(&s, mac, "10.23.4.255", "255.255.254.0", capture));
+	assert(!strcmp(s.host, "10.23.4.255"));
+	for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		assert(!wr_port_open(&s, mac, invalid[i][0], invalid[i][1], capture));
+		assert(!strcmp(s.host, "192.168.113.1"));
+		assert(!strcmp(s.netmask, "255.255.255.0"));
+		assert(get((unsigned char *)uip_hostaddr, 4) == 0xc0a87101);
+		assert(get((unsigned char *)uip_netmask, 4) == 0xffffff00);
+	}
+	wr_port_close();
+}
+
 int main(void)
 {
 	struct wr_session s = {0};
-	const char request[] = "GET / HTTP/1.1\r\nHost: 127.0.0.1:18081\r\n\r\n";
+	const char request[] = "GET / HTTP/1.1\r\nHost: 10.23.4.1\r\n\r\n";
 	unsigned int ack, seq = 100;
 	unsigned char upload[4];
-	const char post[] = "POST /upload HTTP/1.1\r\nHost: 127.0.0.1:18081\r\n"
-		"Origin: http://127.0.0.1:18081\r\n"
+	const char post[] = "POST /upload HTTP/1.1\r\nHost: 10.23.4.1\r\n"
+		"Origin: http://10.23.4.1\r\n"
 		"X-Client-Id: 11111111111111111111111111111111\r\n"
 		"Content-Type: application/octet-stream\r\n"
 		"Content-Length: 4\r\n\r\nda";
 	int i, n;
 
 	assert(!wr_rx(arp, sizeof(arp)));
-	wr_port_open(&s, mac, capture);
+	check_addresses();
+	assert(wr_port_open(&s, mac, "10.23.4.1", "255.255.254.0", capture));
+	assert(!strcmp(s.host, "10.23.4.1") && !strcmp(s.netmask, "255.255.254.0"));
+	assert(get((unsigned char *)uip_netmask, 4) == 0xfffffe00);
 	wr_port_tick(0);
 	assert(!wr_rx(arp, -1) && !wr_rx(arp, 13) && !wr_rx(arp, 1515));
 	wr_rx(arp, 41);

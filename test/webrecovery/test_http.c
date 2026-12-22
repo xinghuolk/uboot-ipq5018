@@ -54,6 +54,20 @@ int main(void)
 
 	s.buffer = data;
 	s.work = work;
+	strcpy(s.host, "192.168.113.1");
+	assert(request("GET / HTTP/1.1\r\nHost: 192.168.113.1\r\n\r\n", 1) > 0);
+	assert(request("GET / HTTP/1.1\r\nHost: 192.168.1.1\r\n\r\n", 1) < 0);
+	assert(request("POST /upload HTTP/1.1\r\nHost: 192.168.113.1\r\n"
+		       "Origin: http://192.168.1.1\r\n" FIRST
+		       "Content-Type: application/octet-stream\r\n"
+		       "Content-Length: 1\r\n\r\nx", 1) < 0);
+	assert(s.phase == WR_IDLE);
+	assert(request("POST /upload HTTP/1.1\r\nHost: 192.168.113.1\r\n"
+		       "Origin: http://192.168.113.1\r\n" FIRST
+		       "Content-Type: application/octet-stream\r\n"
+		       "Content-Length: 1\r\n\r\nx", 1) > 0);
+	assert(!wr_cancel(&s));
+	strcpy(s.host, "127.0.0.1:18081");
 	for (i = 0; i < strlen(REQ); i++) {
 		wr_http_open(&s, &h, 1);
 		assert(!feed(&h, REQ, i));
