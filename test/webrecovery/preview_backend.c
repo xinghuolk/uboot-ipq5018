@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0+
+#include <stdlib.h>
+#include <string.h>
 #include "backend.h"
 #include "board_fixture.h"
 #include "fake_nand.h"
 
 static int sample_board(struct wr_board *board)
 {
-	*board = fixture_board(0x00900000);
+	const char *slot = getenv("WR_PREVIEW_SLOT");
+
+	*board = fixture_board(slot && !strcmp(slot, "B") ? 0x04300000 : 0x00900000);
 	return 0;
 }
 

@@ -91,9 +91,9 @@ function render(s) {
     progress(s.done,s.total,[stages[p],s.operation,s.partition].filter(Boolean).join(" · "));
   if (p === "success") text("name","回读校验完成。请等待设备重启。");
   show("plan", preview);
-  text("slots", s.slots);
+  text("slots", "系统槽 " + s.slots);
   text("warning", single ?
-    "高级恢复将清除目标槽数据，并覆盖 U-Boot 和两份 BOOTCONFIG。断电可能导致设备无法启动，旧版固件可能失去 Web 恢复功能。" :
+    "将清空 A 槽的系统和用户数据，覆盖 U-Boot、前级引导和两份 BOOTCONFIG。重启后系统和引导均从 A 槽启动。断电可能导致设备无法启动，刷入旧版可能失去 Web 恢复功能。" :
     "当前槽的系统和用户配置将全部丢失。保留 U-Boot 和另一槽。");
   show("list", !single || s.arm_id || s.readonly);
   text("targets", s.targets);

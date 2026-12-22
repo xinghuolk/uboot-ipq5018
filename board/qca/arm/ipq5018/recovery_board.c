@@ -156,7 +156,7 @@ int wr_snapshot(struct wr_board *b)
 	if (smem_read_alloc_entry(SMEM_BOOT_DUALPARTINFO, &bc, sizeof(bc)) ||
 	    selectors(b, &bc) || partitions(b))
 		return -1;
-	/* wr_make_plan checks every alias. B to A remains unverified. */
+	/* wr_make_plan checks every alias against the physical layout. */
 	b->boot_valid = 1;
 	return 0;
 }

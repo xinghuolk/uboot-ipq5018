@@ -281,6 +281,7 @@ int wr_make_plan(const struct wr_image *im, const struct wr_board *b,
 	if (!out)
 		return -1;
 	out->count = 0;
+	/* Apps follows the active rootfs. Both Single boot records select A. */
 	if (!im || !b || (idx = board_index(b)) < 0 ||
 	    im->ubi.len % BLOCK_BYTES ||
 	    append(&p, im->kind == WR_APPS ? ROOT_A + b->rootfs : ROOT_A,
@@ -291,7 +292,6 @@ int wr_make_plan(const struct wr_image *im, const struct wr_board *b,
 		return 0;
 	}
 	if (im->kind != WR_SINGLE || im->count != 13 ||
-	    (b->rootfs && b->switch_verified != 1) ||
 	    append(&p, QSEE, im->tz) || append(&p, DEVCFG, im->devcfg) ||
 	    append(&p, CDT, im->ddr[idx]) || append(&p, APPSBL, im->uboot) ||
 	    append(&p, MIBIB, im->mibib) || append(&p, SBL1, im->sbl1) ||

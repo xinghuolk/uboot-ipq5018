@@ -86,15 +86,30 @@ int main(void)
 
 	assert(!wr_parse_fit(single, &im));
 	check_single(im, b);
-	b = fixture_board(0x4300000);
-	reject(im, b);
-	b.switch_verified = 1;
+	/* U-Boot and rootfs can be selected independently. */
+	b.appsbl = 1;
+	strcpy(b.parts[11].name, "0:APPSBL_1");
+	strcpy(b.parts[12].name, "0:APPSBL");
 	check_single(im, b);
+	b = fixture_board(0x4300000);
+	check_single(im, b);
+	INVALID(rootfs, 0);
+	INVALID(active_offset, 0x900000);
 	INVALID(appsbl, 1);
 	b.appsbl = 1;
 	strcpy(b.parts[11].name, "0:APPSBL_1");
 	strcpy(b.parts[12].name, "0:APPSBL");
 	check_single(im, b);
+	/* Even matching BOOTCONFIG copies must select physical A. */
+	for (i = 0; i < 8; i++) {
+		size_t sel = 12 + i * 20 + 16;
+		unsigned char *a = (unsigned char *)im.bootconfig.data;
+		unsigned char *c = (unsigned char *)im.bootconfig1.data;
+
+		a[sel] = c[sel] = 1;
+		reject(im, b);
+		a[sel] = c[sel] = 0;
+	}
 	b = fixture_board(0x900000);
 	b.soc++;
 	b.machid = 0x08040002;

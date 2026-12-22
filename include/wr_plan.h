@@ -20,7 +20,6 @@ struct wr_board {
 	unsigned int active_offset, active_size;
 	/* Validated current BOOTCONFIG primary_boot selectors. */
 	unsigned int boot_valid, qsee, devcfg, cdt, appsbl, rootfs;
-	unsigned int switch_verified;
 };
 
 struct wr_item {
