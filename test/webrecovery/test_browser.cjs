@@ -5,6 +5,12 @@ const { once } = require('node:events');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
+// Include errors that the successful browser flows never display.
+const fs = require('node:fs');
+const web = path.resolve(__dirname, '../../net/webrecovery');
+for (const name of fs.readdirSync(web).filter(n => /\.(html|c|h)$/.test(n)))
+  assert.doesNotMatch(fs.readFileSync(path.join(web, name), 'utf8'), /\p{Script=Han}/u, name);
+
 async function exercise(browser, kind, width, slot) {
   const url = 'http://127.0.0.1:18081/';
   const server = spawn(path.join(__dirname, 'build/preview'), [], {

@@ -132,7 +132,7 @@ int wr_backend_work(struct wr_session *s)
 				return fail(s, "The partition layout or bad block map has changed.");
 		} else if (wr_job_init(j, &b->plan) ||
 			   describe(s, &b->plan, &b->board)) {
-			return fail(s, "无法生成Writing清单");
+			return fail(s, "Cannot generate the partition list.");
 		}
 		b->stage = 0;
 		WR_LOG(1, "NAND", "plan OK readonly=%d", s->readonly);
