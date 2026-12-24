@@ -5,4 +5,5 @@
 
 /* Caller owns the returned allocation. */
 struct wr_view fixture(const char *env_name);
+unsigned int fixture_min_blocks(struct wr_view ubi);
 #endif

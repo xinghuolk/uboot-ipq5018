@@ -30,7 +30,7 @@ static int owns_upload(struct wr_session *s, struct wr_http *h)
 void wr_http_close(struct wr_session *s, struct wr_http *h)
 {
 	if (owns_upload(s, h))
-		wr_abort(s, "上传中断，请重新上传");
+		wr_abort(s, "Upload interrupted. Upload the file again.");
 	if (s->conn == h)
 		s->conn = NULL;
 }
@@ -56,7 +56,7 @@ static int reply(struct wr_http *h, int code, const char *json)
 
 static int bad(struct wr_http *h)
 {
-	return reply(h, 400, "{\"error\":\"请求格式、来源或长度无效\"}");
+	return reply(h, 400, "{\"error\":\"Invalid request format, origin or length.\"}");
 }
 
 /* Encode display strings into no longer needed header storage. */
@@ -227,7 +227,7 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 		return bad(h);
 	}
 	if (rc)
-		return reply(h, 409, "{\"error\":\"设备忙、只读或确认已失效\"}");
+		return reply(h, 409, "{\"error\":\"Device busy, writes disabled or confirmation expired.\"}");
 	return status(s, h, s->phase == WR_RECHECK ? 202 : 200, matched);
 }
 
@@ -261,7 +261,7 @@ int wr_http_feed(struct wr_session *s, const unsigned char *bytes, size_t len)
 	if (!owns_upload(s, h))
 		return bad(h);
 	if (len > s->expected - s->received) {
-		wr_abort(s, "接收长度超过声明值");
+		wr_abort(s, "Received more data than declared.");
 		return bad(h);
 	}
 	memcpy(s->buffer + s->received, bytes, len);

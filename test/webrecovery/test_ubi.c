@@ -64,7 +64,7 @@ static void exercise(const char *name)
 			}
 			assert(!wr_check_ubi_space(im.ubi, config, scratch,
 						   WR_KERNEL_CAP, &minimum));
-			assert(minimum == 235 - j);
+			assert(minimum == fixture_min_blocks(im.ubi));
 		}
 		for (i = 0; i < 4; i++) {
 			for (j = 0; j < 2; j++) {

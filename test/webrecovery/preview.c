@@ -16,7 +16,7 @@ static unsigned char window[WR_LIMIT] __attribute__((aligned(64)));
 static struct wr_session s = {
 	.host = "127.0.0.1:18081",
 	.buffer = window, .work = wr_preview_work,
-	.device = "IPQ5018 · 本机模拟器（不会写入设备）"
+	.device = "IPQ5018 · Local simulation (no device writes)"
 };
 
 static unsigned long now_ms(void)
@@ -66,7 +66,7 @@ int main(void)
 		perror("127.0.0.1:18081");
 		return 1;
 	}
-	fprintf(stderr, "模拟恢复 http://127.0.0.1:18081/\n");
+	fprintf(stderr, "Recovery simulation http://127.0.0.1:18081/\n");
 	for (;;) {
 		int wait = s.phase == WR_VALIDATE || s.phase == WR_RECHECK ||
 			   s.phase == WR_FLASH ? 0 : 100;

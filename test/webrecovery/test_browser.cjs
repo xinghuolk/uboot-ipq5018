@@ -17,11 +17,13 @@ async function exercise(browser, kind, width, slot) {
     const page = await browser.newPage({ viewport: { width, height: 850 } });
     page.setDefaultTimeout(15000);
     await page.goto(url, { waitUntil: 'networkidle' });
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     const file = page.locator('#file');
     await file.setInputFiles({
       name: 'invalid.img', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid')
     });
     await page.locator('#fault').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#fault').textContent(), /Invalid image structure or CRC32 mismatch/);
     await file.setInputFiles(process.env[kind.toUpperCase()]);
     await page.locator('#plan').waitFor({ state: 'visible' });
     if (kind === 'single') {
@@ -37,12 +39,12 @@ async function exercise(browser, kind, width, slot) {
     assert.equal(info.slots, slot + ' → ' + target);
     assert(info.targets.startsWith(target === 'A' ? 'rootfs @0x00900000' : 'rootfs_1 @0x04300000'));
     if (kind === 'single')
-      assert.match(await page.locator('#warning').textContent(), /A 槽/);
+      assert.match(await page.locator('#warning').textContent(), /slot A/);
     assert.equal(info.targets.includes('APPSBL'), kind === 'single');
     await page.screenshot({ path: path.join(__dirname, 'build', kind + '.png'), fullPage: true });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.click(kind === 'single' ? '#overwrite' : '#apps');
-    await page.waitForFunction(() => document.getElementById('state').textContent.includes('恢复成功'));
+    await page.waitForFunction(() => document.getElementById('state').textContent.includes('Recovery complete'));
     console.log(kind, info.slots, 'browser recovery OK');
     await page.close();
   } finally {

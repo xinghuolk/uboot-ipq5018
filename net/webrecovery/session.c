@@ -69,9 +69,9 @@ void wr_expire(struct wr_session *s, unsigned long now)
 {
 	s->now = now;
 	if (s->phase == WR_UPLOAD && now - s->stamp >= 30000)
-		wr_abort(s, "上传中断超过 30 秒，请重新上传");
+		wr_abort(s, "Upload stalled for 30 seconds. Upload the file again.");
 	if (s->phase == WR_PREVIEW && now - s->stamp >= 300000)
-		wr_abort(s, "预览已过期，请重新上传");
+		wr_abort(s, "Preview expired. Upload the file again.");
 }
 
 static int matches(struct wr_session *s, unsigned int id)
@@ -122,7 +122,7 @@ void wr_poll(struct wr_session *s, unsigned long now)
 		       s->kind != WR_APPS)) {
 		s->phase = phase == WR_FLASH ? WR_FAILED : WR_ERROR;
 		if (!s->error[0])
-			strcpy(s->error, "操作失败，请检查串口日志");
+			strcpy(s->error, "Operation failed. Check the serial console.");
 		return;
 	}
 	if (phase == WR_VALIDATE) {

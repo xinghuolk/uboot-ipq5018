@@ -50,10 +50,13 @@ static void exercise(const char *sample, unsigned int active, int changed)
 		wr_fake_probe[active / BLOCK + 77] = 5;
 		wr_fake_probe[active / BLOCK + 463] = 5;
 	}
-	/* 230 reserved by volumes plus two layout, one WL and one EBA. */
 	if (changed >= 4) {
 		unsigned int i;
-		for (i = changed == 4 ? 233 : 234; i < 464; i++)
+		struct wr_image im;
+
+		assert(!wr_parse_fit(file, &im));
+		i = fixture_min_blocks(im.ubi) - (changed == 4);
+		for (; i < 464; i++)
 			wr_fake_probe[active / BLOCK + i] = 5;
 	}
 	while (s.phase == WR_VALIDATE && ++ticks < 100)

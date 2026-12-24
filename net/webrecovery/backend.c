@@ -70,15 +70,15 @@ int wr_backend_work(struct wr_session *s)
 
 	if (s->phase == WR_FLASH) {
 		if (s->readonly || j->item >= j->plan.count)
-			return fail(s, "写入未授权");
-		strcpy(s->operation, j->phase == WR_JOB_ERASE ? "擦除" :
-		       j->phase == WR_JOB_WRITE ? "写入" : "回读");
+			return fail(s, "Writing is not authorized.");
+		strcpy(s->operation, j->phase == WR_JOB_ERASE ? "Erasing" :
+		       j->phase == WR_JOB_WRITE ? "Writing" : "Verifying");
 		snprintf(s->partition, sizeof(s->partition), "%s",
 			 j->plan.items[j->item].name);
 		rc = wr_step(j, b->io);
 		s->done = j->done;
 		s->total = j->total;
-		return rc < 0 ? fail(s, j->reason ? j->reason : "NAND 操作失败") : rc;
+		return rc < 0 ? fail(s, j->reason ? j->reason : "NAND operation failed.") : rc;
 	}
 
 	if (s->upload_id != b->upload_id) {
@@ -89,57 +89,57 @@ int wr_backend_work(struct wr_session *s)
 	s->total = 4;
 	switch (b->stage++) {
 	case 0:
-		strcpy(s->operation, "读取设备信息");
+		strcpy(s->operation, "Reading device information");
 		memset(&board, 0, sizeof(board));
 		if (b->snapshot(&board))
-			return fail(s, "无法确认设备、启动记录或认证策略");
+			return fail(s, "Cannot verify the device, boot records or authentication policy.");
 		if (s->phase == WR_RECHECK &&
 		    memcmp(&b->board, &board, sizeof(board)))
-			return fail(s, "设备或启动槽发生变化");
+			return fail(s, "The device or boot slot has changed.");
 		memcpy(&b->board, &board, sizeof(board));
 		break;
 	case 1:
-		strcpy(s->operation, "校验 FIT");
+		strcpy(s->operation, "Checking the FIT image");
 		if (wr_parse_fit(file, &b->im))
-			return fail(s, "镜像结构或 CRC32 校验失败");
+			return fail(s, "Invalid image structure or CRC32 mismatch.");
 		crc = wr_crc32(file.data, file.len);
 		if (s->phase == WR_RECHECK && crc != b->crc)
-			return fail(s, "固件与预览不一致");
+			return fail(s, "The firmware differs from the preview.");
 		WR_LOG(1, "FIT", "%s CRC32=%08x OK",
 		       b->im.kind == WR_APPS ? "Apps" : "Single", crc);
 		b->crc = crc;
 		s->kind = b->im.kind;
 		break;
 	case 2:
-		strcpy(s->operation, "校验系统卷和板型");
+		strcpy(s->operation, "Checking system volumes and board type");
 		if (wr_check_ubi_space(b->im.ubi, b->board.config_name,
 				 b->scratch, WR_KERNEL_CAP, &b->minimum_pebs))
-			return fail(s, "系统卷或内核配置不匹配");
+			return fail(s, "System volumes or kernel configuration do not match.");
 		break;
 	case 3:
-		strcpy(s->operation, "检查分区和坏块");
+		strcpy(s->operation, "Checking partitions and bad blocks");
 		if (wr_make_plan(&b->im, &b->board, &b->plan))
-			return fail(s, "板型、启动配置或分区布局不兼容");
+			return fail(s, "Incompatible board, boot configuration or partition layout.");
 		if (wr_preflight(&b->plan, b->io))
-			return fail(s, "坏块检查失败或剩余容量不足");
+			return fail(s, "Bad block check failed or insufficient usable space.");
 		for (bit = 0; bit < sizeof(b->plan.items[0].good) * 8; bit++)
 			if (b->plan.items[0].good[bit / 8] & (1U << (bit % 8)))
 				good++;
 		if (good < b->minimum_pebs)
-			return fail(s, "坏块检查失败或剩余容量不足");
+			return fail(s, "Bad block check failed or insufficient usable space.");
 		if (s->phase == WR_RECHECK) {
 			if (!same_plan(&j->plan, &b->plan))
-				return fail(s, "分区或坏块映射已变化");
+				return fail(s, "The partition layout or bad block map has changed.");
 		} else if (wr_job_init(j, &b->plan) ||
 			   describe(s, &b->plan, &b->board)) {
-			return fail(s, "无法生成写入清单");
+			return fail(s, "无法生成Writing清单");
 		}
 		b->stage = 0;
 		WR_LOG(1, "NAND", "plan OK readonly=%d", s->readonly);
 		s->done = s->total;
 		return 1;
 	default:
-		return fail(s, "校验状态异常");
+		return fail(s, "Unexpected validation state.");
 	}
 	return 0;
 }

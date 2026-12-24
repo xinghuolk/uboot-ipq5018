@@ -77,7 +77,7 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 			 "IPQ5018 · %08x · NAND %u MiB · 2K/128K",
 			 backend.board.machid, (unsigned int)(backend.board.capacity >> 20));
 	else {
-		strcpy(s->device, "IPQ5018 · 硬件或启动状态未确认");
+		strcpy(s->device, "IPQ5018 · Hardware or boot status unknown");
 		s->readonly = 1;
 	}
 	if (backend.board.config_name[0])
