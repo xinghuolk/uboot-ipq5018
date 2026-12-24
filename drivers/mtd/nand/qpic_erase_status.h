@@ -2,10 +2,23 @@
 #ifndef QPIC_ERASE_STATUS_H
 #define QPIC_ERASE_STATUS_H
 
-/* NAND_FLASH_ERR omits the program/erase operation result. */
-static inline int qpic_erase_result(unsigned int raw)
+/* SPI NAND GET FEATURE C0h returns the status byte in FEATURES[15:8]. */
+#define QPIC_SERIAL_STATUS_ADDR 0xc0
+#define QPIC_SERIAL_OIP (1U << 0)
+#define QPIC_SERIAL_E_FAIL (1U << 2)
+
+static inline int qpic_serial_erase_result(int controller, int features)
 {
-	return (raw & PROG_ERASE_OP_RESULT) ? -EIO : 0;
+	unsigned int status;
+
+	if (controller)
+		return controller;
+	if (features < 0)
+		return features;
+	status = (unsigned int)features >> 8;
+	if (status & QPIC_SERIAL_OIP)
+		return -EBUSY;
+	return (status & QPIC_SERIAL_E_FAIL) ? -EIO : 0;
 }
 
 #endif

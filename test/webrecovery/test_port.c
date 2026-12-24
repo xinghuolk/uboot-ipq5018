@@ -116,6 +116,25 @@ static void check_addresses(void)
 	wr_port_close();
 }
 
+static void ping(void)
+{
+	unsigned char p[43] = {2,0,0,0,0,1, 2,0,0,0,0,2, 8,0,
+		0x45,0,0,29,0,0,0,0,64,1,0,0,10,23,5,7,10,23,4,1,
+		8,0,0,0,0,1,0,2,42};
+	int before = count;
+
+	put(p + 24, ~sum(p + 14, 20, 0), 2);
+	wr_rx(p, sizeof(p));
+	assert(count == before);
+	put(p + 36, ~sum(p + 34, 9, 0), 2);
+	wr_rx(p, sizeof(p) - 1);
+	assert(count == before);
+	wr_rx(p, sizeof(p));
+	assert(count == before + 1 && bytes >= 43 && out[34] == 0);
+	assert(sum(out + 34, 9, 0) == 65535 && out[42] == 42);
+	count = before;
+}
+
 int main(void)
 {
 	struct wr_session s = {0};
@@ -141,6 +160,7 @@ int main(void)
 	assert(wr_rx(arp, sizeof(arp)));
 	assert(count == 1 && bytes >= 42 && out[21] == 2);
 	assert(!memcmp(out + 22, mac, 6));
+	ping();
 	tcp(2, seq++, 0, "");
 	assert(count == 2 && out[47] == 18);
 	ack = get(out + 38, 4) + 1;

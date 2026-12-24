@@ -8,6 +8,7 @@
 #include <common.h>
 #endif
 #include <u-boot/crc.h>
+#include <wr_debug.h>
 #include "backend.h"
 
 static int fail(struct wr_session *s, const char *msg)
@@ -104,6 +105,8 @@ int wr_backend_work(struct wr_session *s)
 		crc = wr_crc32(file.data, file.len);
 		if (s->phase == WR_RECHECK && crc != b->crc)
 			return fail(s, "固件与预览不一致");
+		WR_LOG(1, "FIT", "%s CRC32=%08x OK",
+		       b->im.kind == WR_APPS ? "Apps" : "Single", crc);
 		b->crc = crc;
 		s->kind = b->im.kind;
 		break;
@@ -132,6 +135,7 @@ int wr_backend_work(struct wr_session *s)
 			return fail(s, "无法生成写入清单");
 		}
 		b->stage = 0;
+		WR_LOG(1, "NAND", "plan OK readonly=%d", s->readonly);
 		s->done = s->total;
 		return 1;
 	default:

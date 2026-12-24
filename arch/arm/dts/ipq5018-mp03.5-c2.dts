@@ -17,6 +17,11 @@
 	machid = <0x8040104>;
 	config_name = "config@mp03.5-c2";
 
+	/* Keep the new recovery button and LED local to MP03.5-C1. */
+	/delete-node/ gpio-keys;
+	/delete-node/ leds;
+	/delete-node/ pinctrl@1000000;
+
 	mmc: sdhci@7804000 {
 		compatible = "qcom,sdhci-msm";
 		status = "okay";

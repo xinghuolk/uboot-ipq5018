@@ -29,6 +29,9 @@ struct wr_item {
 	unsigned char good[58];
 };
 
+int wr_board_index(const struct wr_board *b);
+int wr_appsbl_header(const unsigned char *p, size_t capacity);
+
 struct wr_plan {
 	unsigned int count;
 	struct wr_item items[9];

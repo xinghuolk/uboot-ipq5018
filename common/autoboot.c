@@ -7,8 +7,9 @@
 
 #include <common.h>
 #include <autoboot.h>
-#ifdef CONFIG_IPQ5018_RECOVERY_BUTTON
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
 #include <wr_board.h>
+#define ABORT_RECOVERY 2
 #endif
 #include <bootretry.h>
 #include <cli.h>
@@ -228,6 +229,9 @@ static int abortboot_normal(int bootdelay)
 {
 	int abort = 0;
 	unsigned long ts;
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+	enum wr_button_state button = WR_RELEASED;
+#endif
 
 #ifdef CONFIG_MENUPROMPT
 	printf(CONFIG_MENUPROMPT);
@@ -265,8 +269,20 @@ static int abortboot_normal(int bootdelay)
 # endif
 				break;
 			}
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+			button = wr_button_poll();
+			if (button == WR_TRIGGERED) {
+				putc('\n');
+				return ABORT_RECOVERY;
+			}
+#endif
 			udelay(10000);
-		} while (!abort && get_timer(ts) < 1000);
+		} while (get_timer(ts) < 1000
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+			 /* Keep polling a press that started before expiry. */
+			 || (!bootdelay && button == WR_HOLDING)
+#endif
+			);
 
 		printf("\b\b\b%2d ", bootdelay);
 	}
@@ -371,6 +387,8 @@ __weak int apps_iscrashed_crashdump_disabled(void)
 
 void autoboot_command(const char *s)
 {
+	int interrupted = 0;
+
 	debug("### main_loop: bootcmd=\"%s\"\n", s ? s : "<UNDEFINED>");
 
 #ifdef CONFIG_QCA_APPSBL_DLOAD
@@ -405,12 +423,34 @@ void autoboot_command(const char *s)
 		reset_board();
 	}
 
-#ifdef CONFIG_IPQ5018_RECOVERY_BUTTON
-	if (wr_button_entry())
-		return;
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+	wr_button_init();
+	/* Retain the power-on check when there is no normal countdown. */
+#ifndef CONFIG_AUTOBOOT_KEYED
+	if (stored_bootdelay <= 0 || !s)
+#endif
+	{
+		enum wr_button_state state;
+
+		while ((state = wr_button_poll()) == WR_HOLDING)
+			udelay(10000);
+		if (state == WR_TRIGGERED) {
+			wr_button_enter();
+			return;
+		}
+	}
 #endif
 
-	if (stored_bootdelay != -1 && s && !abortboot(stored_bootdelay)) {
+	if (stored_bootdelay != -1 && s)
+		interrupted = abortboot(stored_bootdelay);
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+	wr_led_set(WR_LED_OFF);
+	if (interrupted == ABORT_RECOVERY) {
+		wr_button_enter();
+		return;
+	}
+#endif
+	if (stored_bootdelay != -1 && s && !interrupted) {
 #if defined(CONFIG_AUTOBOOT_KEYED) && !defined(CONFIG_AUTOBOOT_KEYED_CTRLC)
 		int prev = disable_ctrlc(1);	/* disable Control C checking */
 #endif

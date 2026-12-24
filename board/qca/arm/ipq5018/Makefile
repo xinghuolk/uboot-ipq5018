@@ -5,4 +5,4 @@ obj-y   += clock.o
 obj-$(CONFIG_IPQ_BT_SUPPORT) += bt_ipc.o
 
 obj-$(CONFIG_IPQ5018_WEB_RECOVERY) += recovery_board.o recovery_fit.o \
-	recovery_ubi.o recovery_plan.o recovery_qpic.o recovery_flash.o
+	recovery_ubi.o recovery_plan.o recovery_qpic.o recovery_flash.o bootslot.o

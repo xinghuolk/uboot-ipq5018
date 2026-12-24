@@ -6,6 +6,7 @@
 #else
 #include <common.h>
 #endif
+#include <wr_debug.h>
 #include "http.h"
 
 static const unsigned char page[] = {
@@ -40,6 +41,8 @@ static int reply(struct wr_http *h, int code, const char *json)
 			     code == 202 ? "202 Accepted" :
 			     code == 409 ? "409 Conflict" : "400 Bad Request";
 
+	if (wr_http_trace())
+		WR_LOG(1, "HTTP", "%s response=%d", json ? "API" : "GET /", code);
 	h->body = json ? (const unsigned char *)json : page;
 	h->body_len = json ? strlen(json) : sizeof(page);
 	h->head_len = snprintf(h->head, sizeof(h->head),
@@ -205,6 +208,7 @@ static int dispatch(struct wr_session *s, struct wr_http *h, size_t body)
 			return bad(h);
 		if (!wr_begin(s, size)) {
 			strcpy(s->client_id, v[CLIENT]);
+			WR_LOG(1, "UPLOAD", "POST /upload bytes=%u", size);
 			h->upload_id = s->upload_id;
 			return 0;
 		}
@@ -261,6 +265,9 @@ int wr_http_feed(struct wr_session *s, const unsigned char *bytes, size_t len)
 		return bad(h);
 	}
 	memcpy(s->buffer + s->received, bytes, len);
+	if ((s->received + len) * 4 / s->expected != s->received * 4 / s->expected)
+		WR_LOG(1, "UPLOAD", "%u%% (%u/%u)", (unsigned int)(s->received + len)
+		       * 4 / s->expected * 25, (unsigned int)(s->received + len), s->expected);
 	s->received += len;
 	s->stamp = s->now;
 	if (s->received < s->expected)

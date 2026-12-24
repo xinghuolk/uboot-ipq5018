@@ -4,9 +4,11 @@
 
 ## 默认行为
 
-标准配置启用 `CONFIG_IPQ5018_WEB_RECOVERY=y`。入口为串口命令 `webrecovery`。默认构建只提供 DDR 上传、校验和分区预览，未连接 NAND 擦写回调。Reset 按键与实际写入分别由两个选项控制。Tiny 不启用本功能。没有恢复请求时保留原启动与网络路径。
+标准配置启用 `CONFIG_IPQ5018_WEB_RECOVERY=y`。入口为串口命令 `webrecovery`。标准版已开启 CONFIG_IPQ5018_RECOVERY_WRITE，确认恢复会实际擦写 NAND。Reset 按键由板级 DTS 的 gpio-keys 定义，写入由独立选项控制。Tiny 不启用本功能。没有恢复请求时保留原启动与网络路径。
 
 Apps 恢复当前系统槽。Single 从 A 或 B 都直接恢复到物理 A，清除 A 槽数据并覆盖启动组件。Web Recovery 自行核对分区和两份 BOOTCONFIG，不执行镜像内的 `flash.scr`。旧 Single 的内置脚本可能将系统写到 B 后选择 A 启动。使用 U-Boot 脚本恢复时，务必核对新包内的脚本。Linux `sysupgrade` 另有选槽逻辑。
+
+进入 webrecovery 后可以再插网线。程序每隔约 100 ms 检查 PHY，自动协商启用时同时等待链路建立和协商完成。等待期间无总超时，可按 Ctrl+C 返回。默认从当前网卡开始寻找可用接口，ethrotate=no 时仅检查当前网卡。所有候选接口均无法读取时会报错。串口打印 Web recovery on 后再测试 Ping 和 HTTP。启动服务后不自动切换网卡。
 
 每次进入时读取当前 U-Boot 环境的 `ipaddr` 和 `netmask`，不修改或保存环境。串口会打印实际访问地址、掩码及地址来源。电脑应设置为同一子网内的另一个主机地址。
 
@@ -51,9 +53,36 @@ make -C "$T" check-browser
 ## 板上验证顺序
 
 1. 在可外部恢复的实验板备份所有启动分区、两份 BOOTCONFIG、ART、环境和训练数据，确认备份可读。先用已验证的实验板加载途径运行只读版本。核对串口输出、RAM 布局、SMEM、Flash 几何和活动槽。DDR 接收区为 [0x44000000, 0x48000000)，紧随其后是 6 MiB 内核校验区。核对实际 LAN 端口、PHY、DMA、缓存和看门狗。两种真包都应可预览和取消。
-2. 确认 Reset 的引脚复用、上拉与低有效逻辑后，才在 configs/ipq5018_defconfig 启用 CONFIG_IPQ5018_RECOVERY_BUTTON=y，并在对应的 U-Boot DTS 根节点写入 qcom,recovery-reset-gpio。MP02.1 的候选值为 <19>，MP03.5-C1 为 <38>。GPIO 驱动读取现有输入状态。两者须与实物一致，缺少属性时保留串口入口。MP03.3 的 GPIO38 为 WPS。MP02.1-C3 尚无匹配启动配置。测试上电按住 Reset 通过 60 ms 消抖并持续 3 秒，短按不得阻塞原启动。
-3. 确认有独立救援手段且只读验收通过后，可在实验构建的 configs/ipq5018_defconfig 中开启 CONFIG_IPQ5018_RECOVERY_WRITE=y。此选项同时启用两种恢复的写入路径，并针对 QPIC 擦除操作检查原始状态位。先验 Apps。它只擦写当前执行的系统槽，重建 UBI 会清除该槽用户数据。A 和 B 起点分别为 0x00900000、0x04300000，长度均为 0x03a00000。验证另一槽与全部启动区未变。
+2. MP03.5-C1 直接使用 U-Boot DTS 中 label 为 reset 的 gpio-keys 子节点。GPIO38 配置为上拉输入、8 mA、低电平有效。上电前或自动启动倒计时期间按住 Reset，包括最后一秒。按键按下后会等待 60 ms 消抖和 3 秒长按，看到 [WR][BUTTON] 后松开。提前松开继续启动。无对应节点、节点禁用或板号不匹配时跳过按键检测。无需设置按键开关，串口 webrecovery 仍可用。
+3. 标准版已开启 CONFIG_IPQ5018_RECOVERY_WRITE=y。此选项同时启用两种恢复的写入路径，并针对 QPIC 擦除操作检查原始状态位。先验 Apps。它只擦写当前执行的系统槽，重建 UBI 会清除该槽用户数据。A 和 B 起点分别为 0x00900000、0x04300000，长度均为 0x03a00000。验证另一槽与全部启动区未变。
 4. Single 需两次确认。从 A 或 B 启动都直接恢复到物理 A，无需先刷 Apps。依次写入 A 槽系统、QSEE、DEVCFG、CDT、APPSBL、MIBIB、SBL1、BOOTCONFIG1 和 BOOTCONFIG。两份新配置必须一致且选择 A，旧包可能移除 Web Recovery。页面箭头表示系统槽，U-Boot 等启动组件也会选 A。分别验证 A → A、B → A 和系统与引导分属不同槽的情况。核对 B 槽、启动备份、APPSBLENV、ART 和 TRAINING 完整。系统重启后再验证串口、TFTP 和恢复入口。
 5. 写入后逐项回读，成功后等待 5 秒重启。提交后断网仍继续。擦写失败时保留诊断并停止，不自动重启，不保证断电恢复。记录日志、板号、源码版本、分区比对和实际重启槽。
 
 本仓库没有可替代实板验收的证明。未确认按键、SMEM、DDR、启动选择或 NAND 行为前请保留只读配置。二进制发布请附带 net/webrecovery/uip/ 中的许可声明并满足 U-Boot 的许可证要求。
+
+## 串口调试和实板检查
+
+在 U-Boot 命令行执行以下两行，无需 saveenv。
+
+```
+setenv wr_debug 2
+webrecovery
+```
+
+每次进入时读取 wr_debug。未设置、无效值和 0 只保留必要提示、错误和原驱动输出。1 增加相对时间、链路变化、HTTP 响应、上传进度、FIT 和分区预检。2 增加 PHY ID、状态变化时的 BMCR/BMSR、MAC、DMA、首次 ARP 和 Echo、每 5 秒的网络统计。3 额外每 250 ms 最多记录一帧的方向、类型和长度。HTTP 响应采样每秒最多一次。串口输出可能影响性能。只在可信网络调试。
+
+1. 拔掉网线后执行命令，观察等待消息持续超过 60 秒，按 Ctrl+C 确认能退出。重新进入，插线后检查 PHY ready、MAC、DMA 和服务地址。初次以太网注册早于命令，请从上电起抓取串口记录。
+2. 电脑设为同网段的另一地址，Ping 串口显示的 IP，打开对应 HTTP 地址。仅接受发往本机、无 IP 选项、未分片且校验有效的 IPv4 Echo 请求。统计中 RX 表示收到的帧，TX 表示提交发送的帧，不能据此确认对端已收到。
+3. 确认串口显示 writes enabled。先上传 Apps，核对 CRC32、目标槽和 NAND 预检。确认恢复将清空当前系统槽及用户数据，校验成功后自动重启。Single 还会覆盖前级引导，首次验证仅预览 Single。
+
+## 串口切换 U-Boot
+
+标准版的 bootslot show 只读显示 SMEM 本次 APPSBL 和 rootfs、两份 NAND BOOTCONFIG 的版本和下一次 APPSBL 选择。A、B 分别指物理地址 0x500000 和 0x640000。分区别名会随启动槽变化。
+
+使用 bootslot uboot a 或 bootslot uboot b 选择下一次启动的 U-Boot。命令检查板型、分区、两份记录和目标 ELF 头。它不校验整个目标镜像，切换前应另行核对目标槽全量回读结果并备份两份 BOOTCONFIG。已选择目标时不写入。确认 y 后版本号加一，先更新 BOOTCONFIG1，回读一致后再更新 BOOTCONFIG，保留其他分区的选择。操作直接写 NAND，独立于 Web 只读开关。不要断电。
+
+成功后再次执行 bootslot show 核对 Next APPSBL，手动 reset 后生效。若有任一写入或校验失败，保持供电并核查两份记录，较新副本可能已经生效。命令拒绝覆盖不一致的副本。切换是持久的，没有自动回退，只有能进入支持本命令的 U-Boot 才能用它切回。
+
+## MP03.5-C1 状态灯
+
+使用板级 DTS 的 gpio-leds 中名为 ezr5x:status 的 GPIO30，高电平点亮。按住 Reset 期间每 100 ms 切换亮灭，松开或触发恢复后熄灭。等待网线时不闪。Web 服务开启后每 500 ms 切换，上传期间每 250 ms 切换，NAND 擦除、写入、回读校验期间每 100 ms 切换。恢复成功后常亮至重启。退出服务熄灭。灯由轮询驱动，耗时的硬件操作可能延迟切换。

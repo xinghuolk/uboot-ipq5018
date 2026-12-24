@@ -4,7 +4,9 @@
 #include <net.h>
 #include <watchdog.h>
 #include <wr_board.h>
+#include <wr_link.h>
 #include "port.h"
+#include <wr_debug.h>
 #include "backend.h"
 
 static struct wr_session session;
@@ -19,7 +21,25 @@ static void transmit(const unsigned char *frame, int len)
 		memset(net_tx_packet + len, 0, 60 - len);
 		len = 60;
 	}
+	wr_frame(net_tx_packet, len, 1);
 	eth_send(net_tx_packet, len);
+}
+
+static void update_led(void)
+{
+	switch (session.phase) {
+	case WR_UPLOAD:
+		wr_led_set(WR_LED_UPLOAD);
+		break;
+	case WR_FLASH: /* Includes NAND readback verification. */
+		wr_led_set(WR_LED_FAST);
+		break;
+	case WR_SUCCESS:
+		wr_led_set(WR_LED_ON);
+		break;
+	default:
+		wr_led_set(WR_LED_WEB);
+	}
 }
 
 /* Called between CRC / NAND chunks too. Never recurse into wr_poll(). */
@@ -28,6 +48,8 @@ void wr_service(void)
 	WATCHDOG_RESET();
 	wr_port_tick(get_timer(0));
 	eth_rx();
+	wr_stats();
+	update_led();
 }
 
 int wr_serve(unsigned char *buffer, unsigned char *scratch)
@@ -38,15 +60,7 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 	unsigned int last = ~0U;
 	int reboot = 0, from_env;
 
-	net_init();
-	if (eth_init() < 0)
-		return -1;
-	mac = eth_get_ethaddr();
-	if (!mac || !is_valid_ethaddr(mac)) {
-		eth_halt();
-		return -1;
-	}
-
+	wr_debug_init(getenv("wr_debug"));
 	wr_enter(s, get_timer(0));
 	memset(&backend, 0, sizeof(backend));
 	backend.snapshot = wr_snapshot;
@@ -66,8 +80,23 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 		strcpy(s->device, "IPQ5018 · 硬件或启动状态未确认");
 		s->readonly = 1;
 	}
+	if (backend.board.config_name[0])
+		WR_LOG(1, "BOARD", "config=%.31s", backend.board.config_name);
+	WR_LOG(1, "BOARD", "%s readonly=%d", s->device, s->readonly);
+	/* GMAC needs net_rx_packets before it can arm RX DMA. */
+	net_init();
+	if (wr_wait_link(ipq5018_recovery_start) < 0)
+		goto failed;
+	mac = eth_get_ethaddr();
+	if (!mac || !is_valid_ethaddr(mac)) {
+		eth_halt();
+		goto failed;
+	}
+
+	memcpy(net_ethaddr, mac, 6);
 	from_env = wr_port_open(s, mac, getenv("ipaddr"), getenv("netmask"),
 				transmit);
+	WR_LOG(1, "HTTP", "%s %pM listening on %s:80", eth_get_dev()->name, mac, s->host);
 	printf("Web recovery on %s at http://%s/ netmask %s (%s, %s)\n",
 	       eth_get_dev()->name, s->host, s->netmask,
 	       from_env ? "environment" : "fallback",
@@ -77,12 +106,14 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 
 		wr_service();
 		wr_poll(s, get_timer(0));
+		update_led();
 		current = s->phase * 100 + backend.stage;
 		if (s->phase == WR_FLASH)
 			current += 3 * backend.job.item + backend.job.phase;
 		if (current != last) {
-			printf("Recovery %u %s %s %s\n", s->phase, s->operation,
-			       s->partition, s->error);
+			WR_LOG(1, "STATE", "phase=%u %s %s", s->phase, s->operation, s->partition);
+			if (*s->error)
+				printf("[WR] %s\n", s->error);
 			last = current;
 		}
 		if (s->phase == WR_SUCCESS) {
@@ -99,7 +130,12 @@ int wr_serve(unsigned char *buffer, unsigned char *scratch)
 	}
 	wr_port_close();
 	eth_halt();
+	wr_debug = 0;
 	if (reboot)
 		do_reset(NULL, 0, 0, NULL);
+	wr_led_set(WR_LED_OFF);
 	return 0;
+failed:
+	wr_debug = 0;
+	return -1;
 }

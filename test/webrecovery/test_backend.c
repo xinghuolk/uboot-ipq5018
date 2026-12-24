@@ -45,6 +45,11 @@ static void exercise(const char *sample, unsigned int active, int changed)
 
 	wr_fake_reset();
 	board = fixture_board(active);
+	if (active == ROOT_B && !strcmp(sample, "APPS")) {
+		wr_fake_probe[active / BLOCK + 1] = 5;
+		wr_fake_probe[active / BLOCK + 77] = 5;
+		wr_fake_probe[active / BLOCK + 463] = 5;
+	}
 	/* 230 reserved by volumes plus two layout, one WL and one EBA. */
 	if (changed >= 4) {
 		unsigned int i;
@@ -81,6 +86,16 @@ static void exercise(const char *sample, unsigned int active, int changed)
 		assert(s.phase == WR_SUCCESS && write_calls && erase_calls);
 		if (s.kind == WR_SINGLE)
 			check_single(&ctx.im);
+		else {
+			unsigned int e;
+			assert(erase_calls == (active == ROOT_B ? 461 : 464));
+			for (e = 0; e < event_count; e++) {
+				assert(events[e].off >= active);
+				assert(events[e].off + events[e].len <= active + 0x3a00000);
+				if (events[e].op != 'p')
+					assert(!wr_fake_probe[events[e].off / BLOCK]);
+			}
+		}
 	}
 	free(s.buffer);
 }

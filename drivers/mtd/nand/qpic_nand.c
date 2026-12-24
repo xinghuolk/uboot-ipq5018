@@ -170,7 +170,7 @@ static struct qpic_serial_nand_params qpic_serial_nand_tbl[] = {
 		.page_size = 2048,
 		.erase_blk_size = 0x00020000,
 		.pgs_per_blk = 64,
-		.no_of_blocks = 2048,
+		.no_of_blocks = 1024,
 		.spare_size = 128,
 		.density = 0x08000000,
 		.otp_region = 0x2000,
@@ -3935,7 +3935,7 @@ static int qpic_nand_write(struct mtd_info *mtd, loff_t to, size_t len,
 /* Function to erase a block on the nand.
  * page: Starting page address for the block.
  */
-nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
+static int qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 {
 	struct cfg_params cfg;
 	struct cmd_element *cmd_list_ptr = ce_array;
@@ -3945,11 +3945,18 @@ nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 	uint32_t status;
 #ifdef CONFIG_IPQ5018_RECOVERY_WRITE
 	uint32_t raw_status;
+	int result;
+#ifdef CONFIG_QPIC_SERIAL
+	int features = 0;
+	static int logged;
+#endif
 #endif
 	int num_desc = 0;
 	struct qpic_nand_dev *dev = MTD_QPIC_NAND_DEV(mtd);
 	uint32_t blk_addr = page / (dev->num_pages_per_blk);
+#ifndef CONFIG_IPQ5018_RECOVERY_WRITE
 	struct nand_chip *chip = MTD_NAND_CHIP(mtd);
+#endif
 
 	/* Fill in params for the erase flash cmd */
 	cfg.addr0 = page;
@@ -4033,12 +4040,32 @@ nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 
 #ifdef CONFIG_IPQ5018_RECOVERY_WRITE
 	raw_status = status;
+	result = qpic_nand_check_status(mtd, raw_status);
+	qpic_nand_read_reg(NAND_FLASH_STATUS, BAM_DESC_UNLOCK_FLAG);
+
+	/* A controller error alone does not justify programming a bad marker.
+	 * Serial NAND reports erase failure through C0h, not the legacy
+	 * parallel NAND program/erase result mask.
+	 */
+#ifdef CONFIG_QPIC_SERIAL
+	if (!result)
+		features = qpic_serial_get_feature(mtd, QPIC_SERIAL_STATUS_ADDR);
+	result = qpic_serial_erase_result(result, features);
+	if (result || !logged) {
+		printf("[QPIC] erase block=%u flash=0x%08x features=0x%08x rc=%d\n",
+		       blk_addr, raw_status, (unsigned int)features, result);
+		logged = 1;
+	}
+#else
+	if (!result && (raw_status & PROG_ERASE_OP_RESULT))
+		result = -EIO;
+	if (result)
+		printf("[QPIC] erase block=%u flash=0x%08x rc=%d\n",
+		       blk_addr, raw_status, result);
 #endif
+	return result;
+#else
 	status = qpic_nand_check_status(mtd, status);
-#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
-	if (!status)
-		status = qpic_erase_result(raw_status);
-#endif
 
 	/* Dummy read to unlock pipe. */
 	qpic_nand_read_reg(NAND_FLASH_STATUS, BAM_DESC_UNLOCK_FLAG);
@@ -4057,6 +4084,7 @@ nand_result_t qpic_nand_blk_erase(struct mtd_info *mtd, uint32_t page)
 
 	qpic_nand_mark_badblock(mtd, (page << chip->page_shift));
 	return status;
+#endif
 }
 
 
@@ -4101,6 +4129,9 @@ qpic_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 		if (ret) {
 			instr->fail_addr = offs;
 			printf("Erase operation failed \n");
+#ifdef CONFIG_IPQ5018_RECOVERY_WRITE
+			return ret;
+#endif
 		}
 	}
 	return ret;

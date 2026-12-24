@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
+#include <errno.h>
+#include "../../drivers/mtd/nand/qpic_erase_status.h"
 #include <assert.h>
 #include <string.h>
 #include "fake_nand.h"
@@ -110,6 +112,18 @@ int main(void)
 {
 	unsigned int i;
 
+	assert(qpic_serial_erase_result(0, 0) == 0);
+	assert(qpic_serial_erase_result(-EPERM, 0) == -EPERM);
+	assert(qpic_serial_erase_result(0, -ETIMEDOUT) == -ETIMEDOUT);
+	assert(qpic_serial_erase_result(0, 0x0100) == -EBUSY);
+	assert(qpic_serial_erase_result(0, 0x0400) == -EIO);
+	setup(1);
+	assert(!wr_preflight(&plan, &wr_fake_io));
+	assert(!wr_job_init(&job, &plan));
+	fault_off = 536 * BLOCK;
+	fault = ERASE_FAIL;
+	assert(run() < 0 && erase_calls == 1 && !write_calls);
+	assert(job.done == 0 && job.block == 0);
 	assert(wr_classify_qpic(0) == WR_GOOD);
 	assert(wr_classify_qpic(5) == WR_BAD);
 	assert(wr_classify_qpic(1) == WR_IO_ERROR);

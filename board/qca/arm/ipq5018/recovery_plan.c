@@ -43,7 +43,7 @@ static const struct {
 	{ 0x08040004, "config@mp03.5-c1", 14, 512 },
 };
 
-static int board_index(const struct wr_board *b)
+int wr_board_index(const struct wr_board *b)
 {
 	unsigned int i, j;
 	unsigned int alias[PART_COUNT];
@@ -211,6 +211,15 @@ static int valid_elf(const unsigned char *p, size_t len, int wide)
 	return loads != 0;
 }
 
+/* Only the first page is resident. Bound all program headers to that page. */
+int wr_appsbl_header(const unsigned char *p, size_t capacity)
+{
+	unsigned int pos = get32(p + 28);
+
+	return pos <= PAGE_BYTES && get16(p + 44) <= (PAGE_BYTES - pos) / 32 &&
+	       get32(p + 24) == 0x4a920000 && valid_elf(p, capacity, 0);
+}
+
 static int valid_sbl(struct wr_view v)
 {
 	unsigned int i;
@@ -282,7 +291,7 @@ int wr_make_plan(const struct wr_image *im, const struct wr_board *b,
 		return -1;
 	out->count = 0;
 	/* Apps follows the active rootfs. Both Single boot records select A. */
-	if (!im || !b || (idx = board_index(b)) < 0 ||
+	if (!im || !b || (idx = wr_board_index(b)) < 0 ||
 	    im->ubi.len % BLOCK_BYTES ||
 	    append(&p, im->kind == WR_APPS ? ROOT_A + b->rootfs : ROOT_A,
 		   im->ubi))

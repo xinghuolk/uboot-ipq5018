@@ -2,9 +2,10 @@
 #ifdef USE_HOSTCC
 #include <string.h>
 #else
-#include <linux/string.h>
+#include <common.h>
 #endif
 #include "port.h"
+#include <wr_debug.h>
 #include "uip/uip_arp.h"
 
 static struct wr_session *session;
@@ -198,12 +199,34 @@ static void send_ip(void)
 	}
 }
 
+/* uIP checks the IP header but expects a complete, valid echo request. */
+static int valid_echo(const unsigned char *ip, int n)
+{
+	unsigned int sum = 0;
+	int i, len;
+
+	if (n < 28 || ip[0] != 0x45 || ip[9] != 1 || ip[20] != 8 || ip[21] ||
+	    (be16(ip + 6) & 0xbfff) || memcmp(ip + 16, uip_hostaddr, 4))
+		return 0;
+	len = be16(ip + 2);
+	if (len < 28 || len > n)
+		return 0;
+	for (i = 20; i + 1 < len; i += 2)
+		sum += be16(ip + i);
+	if (i < len)
+		sum += ip[i] << 8;
+	while (sum >> 16)
+		sum = (sum & 65535) + (sum >> 16);
+	return sum == 65535;
+}
+
 int wr_rx(const unsigned char *frame, int len)
 {
 	unsigned int type;
 
 	if (!session || !frame || len < UIP_LLH_LEN || len > UIP_BUFSIZE)
 		return 0;
+	wr_frame(frame, len, 0);
 	type = be16(frame + 12);
 	if (type == UIP_ETHTYPE_ARP && len >= 42 &&
 	    be16(frame + 14) == 1 && be16(frame + 16) == UIP_ETHTYPE_IP &&
@@ -213,7 +236,8 @@ int wr_rx(const unsigned char *frame, int len)
 		uip_arp_arpin();
 		if (uip_len)
 			transmit(uip_buf, uip_len);
-	} else if (type == UIP_ETHTYPE_IP && valid_tcp(frame + 14, len - 14)) {
+	} else if (type == UIP_ETHTYPE_IP &&
+		   (valid_tcp(frame + 14, len - 14) || valid_echo(frame + 14, len - 14))) {
 		memcpy(uip_buf, frame, len);
 		uip_len = len;
 		uip_arp_ipin();

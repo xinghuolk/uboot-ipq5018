@@ -10,6 +10,9 @@
 #include <asm/arch-qca-common/qca_common.h>
 #include <asm/arch-qca-common/scm.h>
 #include <ipq5018.h>
+#include <dt-bindings/qcom/gpio-ipq5018.h>
+#else
+#include "fdt_host.h"
 #endif
 #include <wr_board.h>
 #include <wr_ubi.h>
@@ -46,19 +49,128 @@ static int selectors(struct wr_board *b, const qca_smem_bootconfig_info_t *bc)
 	return 0;
 }
 
-#if defined(CONFIG_IPQ5018_RECOVERY_BUTTON) || defined(USE_HOSTCC)
-static int reset_pin(unsigned int id, unsigned int pin)
+int wr_appsbl_index(const void *page)
 {
-	return (id == 0x08040000 && pin == 19) ||
-	       (id == 0x08040004 && pin == 38);
+	qca_smem_bootconfig_info_t bc;
+	struct wr_board parsed;
+	unsigned int i;
+
+	memcpy(&bc, page, sizeof(bc));
+	if (selectors(&parsed, &bc))
+		return -1;
+	for (i = 0; i < bc.numaltpart; i++)
+		if (!strncmp(bc.per_part_entry[i].name, "0:APPSBL", 16))
+			return i;
+	return -1;
 }
 
-static int hold(int pressed, unsigned long elapsed_ms)
+struct reset_button {
+	unsigned int pin, low, debounce;
+	unsigned long start;
+	int pressed;
+};
+
+static int enabled(const void *fdt, int node)
 {
-	/* Release during debounce or the following three seconds cancels. */
-	return pressed ? elapsed_ms >= 60 + 3000 : -1;
+	int len;
+	const char *status = fdt_getprop(fdt, node, "status", &len);
+
+	return !status || (len == 5 && !memcmp(status, "okay", 5)) ||
+	       (len == 3 && !memcmp(status, "ok", 3));
 }
-#endif
+
+static int named_gpio(const void *fdt, unsigned int id, const char *compatible,
+		      const char *name, unsigned int *pin, unsigned int *low)
+{
+	const fdt32_t *cells;
+	const char *label;
+	int keys, node, controller, len;
+
+	cells = fdt_getprop(fdt, 0, "machid", &len);
+	if (!cells || len != 4 || !id || fdt32_to_cpu(*cells) != id)
+		return 0;
+	keys = fdt_node_offset_by_compatible(fdt, -1, compatible);
+	if (keys < 0 || !enabled(fdt, keys))
+		return 0;
+	for (node = fdt_first_subnode(fdt, keys); node >= 0;
+	     node = fdt_next_subnode(fdt, node)) {
+		label = fdt_getprop(fdt, node, "label", &len);
+		if (!label || len != strlen(name) + 1 || memcmp(label, name, len) ||
+		    !enabled(fdt, node))
+			continue;
+		cells = fdt_getprop(fdt, node, "gpios", &len);
+		if (!cells || len != 12)
+			return 0;
+		controller = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(cells[0]));
+		if (controller < 0 || !enabled(fdt, controller) ||
+		    fdt_node_check_compatible(fdt, controller, "qcom,ipq5018-pinctrl"))
+			return 0;
+		*pin = fdt32_to_cpu(cells[1]);
+		*low = fdt32_to_cpu(cells[2]);
+		return *pin < 47 && *low <= 1 ? node : 0;
+	}
+	return 0;
+}
+
+static int reset_button(const void *fdt, unsigned int id, struct reset_button *key)
+{
+	const fdt32_t *cells;
+	int node, len;
+
+	node = named_gpio(fdt, id, "gpio-keys", "reset", &key->pin, &key->low);
+	if (!node)
+		return 0;
+	cells = fdt_getprop(fdt, node, "debounce-interval", &len);
+	if (cells && len != 4)
+		return 0;
+	key->debounce = cells ? fdt32_to_cpu(*cells) : 5;
+	return key->debounce <= 1000;
+}
+
+static int status_led(const void *fdt, unsigned int id, unsigned int *pin,
+		      unsigned int *low)
+{
+	return named_gpio(fdt, id, "gpio-leds", "ezr5x:status", pin, low);
+}
+
+struct wr_led {
+	enum wr_led_mode mode;
+	unsigned long last;
+	int on;
+};
+
+/* Return -1 when the GPIO does not need updating. */
+static int led_update(struct wr_led *led, enum wr_led_mode mode, unsigned long now)
+{
+	if (mode != led->mode) {
+		led->mode = mode;
+		led->last = now;
+		led->on = mode != WR_LED_OFF;
+	} else if (mode > WR_LED_ON && now - led->last >= mode) {
+		unsigned long steps = (now - led->last) / mode;
+
+		led->last += steps * mode;
+		led->on ^= steps & 1;
+	} else {
+		return -1;
+	}
+	return led->on;
+}
+
+static enum wr_button_state sample_button(struct reset_button *key, int level,
+					  unsigned long now)
+{
+	if (level != !key->low) {
+		key->pressed = 0;
+		return WR_RELEASED;
+	}
+	if (!key->pressed) {
+		key->start = now;
+		key->pressed = 1;
+	}
+	return now - key->start >= key->debounce + 3000 ?
+		WR_TRIGGERED : WR_HOLDING;
+}
 
 #ifndef USE_HOSTCC
 DECLARE_GLOBAL_DATA_PTR;
@@ -209,32 +321,79 @@ static int enter_recovery(void)
 			(unsigned char *)SCRATCH_START) ? CMD_RET_FAILURE : 0;
 }
 
-#ifdef CONFIG_IPQ5018_RECOVERY_BUTTON
-int wr_button_entry(void)
-{
-	const void *fdt = gd->fdt_blob;
-	unsigned int id = smem_get_board_platform_type();
-	unsigned int pin = fdtdec_get_uint(fdt, 0, "qcom,recovery-reset-gpio", ~0U);
-	ulong start;
-	int state;
+static struct reset_button key;
+static int button_enabled;
 
-	if (!reset_pin(id, pin) || id != fdtdec_get_uint(fdt, 0, "machid", 0))
-		return 0;
-	start = get_timer(0);
-	while (!(state = hold(!gpio_get_value(pin), get_timer(start)))) {
-		WATCHDOG_RESET();
-		udelay(1000);
+void wr_led_set(enum wr_led_mode mode)
+{
+	static struct wr_led led;
+	static unsigned int pin, low;
+	static int initialized;
+	int on;
+
+	if (!initialized) {
+		struct qca_gpio_config gpio = { 0 };
+
+		if (mode == WR_LED_OFF)
+			return;
+		if (!status_led(gd->fdt_blob, smem_get_board_platform_type(), &pin, &low) ||
+		    (button_enabled && pin == key.pin)) {
+			initialized = -1;
+			return;
+		}
+		gpio.gpio = pin;
+		gpio.drvstr = GPIO_8MA;
+		gpio.pull = GPIO_NO_PULL;
+		gpio.oe = GPIO_OE_DISABLE;
+		gpio_tlmm_config(&gpio);
+		gpio_direction_output(pin, !low);
+		initialized = 1;
 	}
-	if (state < 0)
-		return 0;
+	if (initialized < 0)
+		return;
+	on = led_update(&led, mode, get_timer(0));
+	if (on >= 0)
+		gpio_set_value(pin, on ^ low);
+}
+
+void wr_button_init(void)
+{
+	struct qca_gpio_config gpio = { 0 };
+
+	key.pressed = 0;
+	button_enabled = reset_button(gd->fdt_blob, smem_get_board_platform_type(), &key);
+	if (!button_enabled)
+		return;
+	gpio.gpio = key.pin;
+	gpio.pull = key.low ? GPIO_PULL_UP : GPIO_PULL_DOWN;
+	gpio.drvstr = GPIO_8MA;
+	gpio.oe = GPIO_OE_DISABLE;
+	gpio_tlmm_config(&gpio);
+	udelay(100);
+}
+
+enum wr_button_state wr_button_poll(void)
+{
+	enum wr_button_state state;
+
+	if (!button_enabled)
+		return WR_RELEASED;
+	state = sample_button(&key, gpio_get_value(key.pin), get_timer(0));
+	wr_led_set(state == WR_HOLDING ? WR_LED_FAST : WR_LED_OFF);
+	if (state == WR_HOLDING)
+		WATCHDOG_RESET();
+	return state;
+}
+
+void wr_button_enter(void)
+{
+	printf("[WR][BUTTON] Reset GPIO%u held, entering recovery\n", key.pin);
 #ifdef CONFIG_IPQ_ETH_INIT_DEFER
 	puts("\nNet:   ");
 	eth_initialize();
 #endif
 	enter_recovery();
-	return 1;
 }
-#endif
 
 static int do_webrecovery(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {

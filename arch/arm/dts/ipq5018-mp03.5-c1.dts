@@ -13,11 +13,40 @@
 
 /dts-v1/;
 #include "ipq5018-soc.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
 / {
 	model ="QCA, IPQ5018-MP03.5-C1";
 	compatible = "qca,ipq5018", "qca,ipq5018-mp03.5-c1";
 	machid = <0x8040004>;
 	config_name = "config@mp03.5-c1";
+
+	tlmm: pinctrl@1000000 {
+		compatible = "qcom,ipq5018-pinctrl";
+		reg = <0x1000000 0x300000>;
+		gpio-controller;
+		#gpio-cells = <2>;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		status-led {
+			label = "ezr5x:status";
+			gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+	};
 
 	aliases {
 		console = "/serial@78AF000";

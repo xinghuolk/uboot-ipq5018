@@ -58,12 +58,6 @@ config IPQ5018_WEB_RECOVERY
 	  Provide the webrecovery command for 2 KiB page NAND systems.
 	  Only enable it on a trusted, directly connected maintenance link.
 
-config IPQ5018_RECOVERY_BUTTON
-	bool "Enable verified Reset button entry"
-	depends on IPQ5018_WEB_RECOVERY
-	help
-	  Requires the matching qcom,recovery-reset-gpio device tree property.
-
 config IPQ5018_RECOVERY_WRITE
 	bool "Allow confirmed NAND writes from web recovery"
 	depends on IPQ5018_WEB_RECOVERY

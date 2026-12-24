@@ -17,6 +17,8 @@
 #include <asm/io.h>
 #include <malloc.h>
 #include <phy.h>
+#include <wr_link.h>
+#include <wr_debug.h>
 #include <net.h>
 #include <asm/global_data.h>
 #include "ipq_phy.h"
@@ -450,7 +452,9 @@ int ipq_eth_init(struct eth_device *dev, bd_t *this)
 	priv->next_rx = 0;
 	priv->next_tx = 0;
 
+	WR_LOG(2, "MAC", "%s clock configured, resetting", dev->name);
 	ipq_mac_reset(dev);
+	WR_LOG(2, "MAC", "%s reset complete", dev->name);
 	ipq_eth_wr_macaddr(dev);
 
 	/* DMA, MAC configuration for Synopsys GMAC */
@@ -468,6 +472,9 @@ int ipq_eth_init(struct eth_device *dev, bd_t *this)
 	writel((uint)priv->desc_tx[0], &dma_reg->txdesclistaddr);
 	setbits_le32(&dma_reg->opmode, (RXSTART));
 	setbits_le32(&dma_reg->opmode, (TXSTART));
+	WR_LOG(2, "DMA", "RX=%u TX=%u opmode=%08x status=%08x",
+	       NO_OF_RX_DESC, NO_OF_TX_DESC, readl(&dma_reg->opmode),
+	       readl(&dma_reg->status));
 
 	return 1;
 }
@@ -868,3 +875,64 @@ init_failed:
 	return -ENOMEM;
 }
 
+
+#ifdef CONFIG_IPQ5018_WEB_RECOVERY
+
+static int recovery_ready(struct ipq_eth_dev *priv)
+{
+	ipq_gmac_board_cfg_t *cfg = priv->gmac_board_cfg;
+	int i, ret, result = -ENODEV;
+
+	if (!priv->ipq_swith) {
+		if (!priv->ops)
+			return -ENODEV;
+		return wr_phy_ready(priv->mac_unit ? ipq_mdio_read :
+				    ipq5018_mdio_read, priv->phy_address);
+	}
+
+	/* The switch uplink alone does not imply an attached cable. */
+	for (i = 0; i < cfg->switch_port_count; i++) {
+		ret = wr_phy_ready(ipq_mdio_read, cfg->switch_port_phy_address[i]);
+		if (ret > 0)
+			return 1;
+		if (result < 0)
+			result = ret;
+	}
+	return result;
+}
+
+/* Scan without rotating ethact or resetting PHYs on each poll. */
+int ipq5018_recovery_start(void)
+{
+	struct eth_device *first = eth_get_dev(), *dev = first;
+	const char *rotate = getenv("ethrotate");
+	int ret, result = -ENODEV;
+
+	if (!first)
+		return -ENODEV;
+	do {
+		if (dev->init != ipq_eth_init)
+			continue;
+		ret = recovery_ready(dev->priv);
+		if (ret > 0) {
+			WR_LOG(1, "MAC", "starting %s", dev->name);
+			/* ipq_eth_init rechecks link before enabling DMA. */
+			if (ipq_eth_init(dev, gd->bd) >= 0) {
+				eth_current = dev;
+				eth_init_state_only();
+				ret = recovery_ready(dev->priv);
+				if (ret > 0)
+					return 1;
+				WR_LOG(1, "MAC", "link lost during startup");
+				eth_halt();
+				eth_current = first;
+			} else {
+				ret = 0;
+			}
+		}
+		if (result < 0)
+			result = ret;
+	} while ((!rotate || strcmp(rotate, "no")) && (dev = dev->next) != first);
+	return result;
+}
+#endif
