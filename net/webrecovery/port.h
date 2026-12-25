@@ -2,7 +2,7 @@
 #ifndef WR_PORT_H
 #define WR_PORT_H
 struct wr_session;
-/* Returns 1 for a valid environment pair, 0 for the recovery fallback. */
+/* Returns 1 for a usable environment IP (missing mask defaults to /24), 0 for the recovery fallback. */
 int wr_port_open(struct wr_session *s, const unsigned char *mac,
 		 const char *ipaddr, const char *netmask,
 		 void (*send)(const unsigned char *, int));

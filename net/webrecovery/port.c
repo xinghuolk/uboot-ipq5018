@@ -133,8 +133,12 @@ int wr_port_open(struct wr_session *s, const unsigned char *mac,
 		 void (*send)(const unsigned char *, int))
 {
 	unsigned char ip[4], mask[4];
-	int from_env = parse_ipv4(ipaddr, ip) && parse_ipv4(netmask, mask) &&
-		       usable_pair(ip, mask);
+	int from_env;
+
+	if (!netmask || !*netmask)
+		netmask = "255.255.255.0";
+	from_env = parse_ipv4(ipaddr, ip) && parse_ipv4(netmask, mask) &&
+		   usable_pair(ip, mask);
 
 	if (!from_env) {
 		ipaddr = "192.168.113.1";

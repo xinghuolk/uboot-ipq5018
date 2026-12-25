@@ -86,8 +86,8 @@ static int work(struct wr_session *s)
 static void check_addresses(void)
 {
 	static const char *const invalid[][2] = {
-		{ NULL, NULL }, { NULL, "255.255.0.0" }, { "10.23.4.1", NULL },
-		{ "", "255.255.255.0" }, { "10.23.4.1", "" },
+		{ NULL, NULL }, { NULL, "255.255.0.0" }, { "192.168.30.0", NULL },
+		{ "", "255.255.255.0" }, { "192.168.30.255", "" },
 		{ "10.23.4", "255.255.255.0" }, { "10.23.4.1.", "255.255.0.0" },
 		{ "10.23.-1.1", "255.255.0.0" }, { "10.23.4.1x", "255.255.0.0" },
 		{ "10.23.4.256", "255.255.0.0" }, { "10.23.4.01", "255.255.0.0" },
@@ -102,6 +102,13 @@ static void check_addresses(void)
 	struct wr_session s = {0};
 	size_t i;
 
+	for (i = 0; i < 2; i++) {
+		assert(wr_port_open(&s, mac, "192.168.30.1", i ? "" : NULL, capture));
+		assert(!strcmp(s.host, "192.168.30.1"));
+		assert(!strcmp(s.netmask, "255.255.255.0"));
+		assert(get((unsigned char *)uip_hostaddr, 4) == 0xc0a81e01);
+		assert(get((unsigned char *)uip_netmask, 4) == 0xffffff00);
+	}
 	assert(wr_port_open(&s, mac, "192.168.10.10", "255.255.255.0", capture));
 	assert(!strcmp(s.host, "192.168.10.10"));
 	assert(wr_port_open(&s, mac, "10.23.4.255", "255.255.254.0", capture));
